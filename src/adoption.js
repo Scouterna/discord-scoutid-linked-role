@@ -549,21 +549,31 @@ export function computeDivision({
     UNVERIFIED_ROLE.toLowerCase(),
   )?.id;
 
-  const stageOf = (scoutId) => {
-    const ids = accounts.get(scoutId);
-    if (!ids) return 0;
-    let best = 1;
-    for (const id of ids) {
-      const m = memberById.get(id);
-      if (!m) continue;
-      const stage = m.pending
-        ? 2
-        : unverifiedId && m.roles?.includes(unverifiedId)
-          ? 3
-          : 4;
-      best = Math.max(best, stage);
-    }
-    return best;
+  const stageOfAccount = (id) => {
+    const m = memberById.get(id);
+    if (!m) return 1;
+    if (m.pending) return 2;
+    return unverifiedId && m.roles?.includes(unverifiedId) ? 3 : 4;
+  };
+
+  // The stage, and the usernames of the accounts that reached it. Only those:
+  // the report names the account a leader can find, and for someone who is in,
+  // a stray second link that never joined is not it. The username comes off the
+  // member list, so an account that is not in the server has none here — and
+  // nobody could mention it anyway.
+  const standingOf = (scoutId) => {
+    const staged = (accounts.get(scoutId) ?? []).map((id) => [
+      id,
+      stageOfAccount(id),
+    ]);
+    const best = Math.max(0, ...staged.map(([, stage]) => stage));
+    return {
+      stage: STAGES[best],
+      usernames: staged
+        .filter(([, stage]) => stage === best)
+        .map(([id]) => memberById.get(id)?.user?.username)
+        .filter(Boolean),
+    };
   };
 
   const stages = Object.fromEntries(STAGES.map((s) => [s, []]));
@@ -582,7 +592,7 @@ export function computeDivision({
     const answer = p.questions?.[divConfig.questionId];
     if (!answer || padDiv(answer) !== div) continue;
 
-    const stage = STAGES[stageOf(String(memberNo))];
+    const { stage, usernames } = standingOf(String(memberNo));
     const c = byCategory.get(category);
     c.total++;
     if (stage === "done") c.done++;
@@ -590,6 +600,7 @@ export function computeDivision({
       name: scoutnet.fullName(p) || memberNo,
       memberNo,
       category,
+      usernames,
     });
   }
 
@@ -679,8 +690,18 @@ const capitalize = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
  * `plain` is the attachment's rendering — Discord renders nothing in a file, so
  * no `**`, no `-#`. A person outside the scope's first category is marked with
  * theirs, so a leader in the list reads as a leader.
+ *
+ * Everyone who is in the server is followed by their Discord username, as
+ * `@name` — what a leader types to mention someone the name does not find.
+ * The nickname is ScoutNet's name and the search only matches from its start,
+ * so a surname alone finds nobody and a common first name finds thirty.
+ * `usernames: false` leaves them out, for the message that has no room for
+ * them (see `divisionReply`).
  */
-export function formatDivision(result, { plain = false } = {}) {
+export function formatDivision(
+  result,
+  { plain = false, usernames = true } = {},
+) {
   const b = (s) => (plain ? s : `**${s}**`);
   const small = (s) => (plain ? `  ${s}` : `-# ${s}`);
   const label = result.label ?? "avdelning";
@@ -706,9 +727,20 @@ export function formatDivision(result, { plain = false } = {}) {
     result.categories.map((c) => [c.category, capitalize(c.label)]),
   );
   const person = (x) => {
-    if (x.category === first) return x.name;
-    const label = labelOf.get(x.category);
-    return plain ? `${x.name} (${label})` : `${x.name} · *${label}*`;
+    const role = x.category === first ? null : labelOf.get(x.category);
+    const own = (usernames ? (x.usernames ?? []) : []).map((u) => `@${u}`);
+    if (plain) {
+      return (
+        x.name +
+        (role ? ` (${role})` : "") +
+        (own.length > 0 ? ` — ${own.join(", ")}` : "")
+      );
+    }
+    // As code: a username may hold `__` or `_x_`, which Discord would render
+    // as underline or italics and so show a name nobody can type.
+    return [x.name, role && `*${role}*`, ...own.map((u) => `\`${u}\``)]
+      .filter(Boolean)
+      .join(" · ");
   };
 
   for (const s of STAGE_TEXT) {
@@ -718,5 +750,49 @@ export function formatDivision(result, { plain = false } = {}) {
     if (s.why) lines.push(small(s.why));
     for (const x of people) lines.push(`${plain ? "  ·" : "-"} ${person(x)}`);
   }
+  const anyUsername = Object.values(result.stages).some((people) =>
+    people.some((x) => x.usernames?.length > 0),
+  );
+  if (usernames && anyUsername)
+    lines.push(
+      "",
+      small(
+        "@-namnet är personens användarnamn i Discord. Hittar du inte någon på namnet, skriv det i stället.",
+      ),
+    );
   return lines.join("\n");
+}
+
+/**
+ * What a division request is answered with: `{ content }` when it all fits in
+ * one message, `{ content, file }` when something had to move to an attachment.
+ *
+ * **The usernames give way before the names do.** A username is up to 32
+ * characters and a full troop is forty people, so they can be what takes a
+ * report past the message limit — and the list of who stands where is what a
+ * leader asked for, while a username is looked up for one person now and then.
+ * So a report that does not fit loses the usernames from the message first and
+ * keeps them in the file, and only one too long even then becomes a summary
+ * line with everything in the file.
+ *
+ * `limit` is the caller's, since it is Discord's and not this report's.
+ */
+export function divisionReply(results, limit) {
+  const joined = (opts) =>
+    results.map((r) => formatDivision(r, opts)).join("\n\n");
+
+  const whole = joined();
+  if (whole.length <= limit) return { content: whole };
+
+  const file = joined({ plain: true });
+  const names = `${joined({ usernames: false })}\n\n-# Användarnamnen i Discord står i den bifogade filen.`;
+  if (names.length <= limit) return { content: names, file };
+
+  const head = results
+    .map(
+      (r) =>
+        `${capitalize(r.label)} ${r.division}${r.name ? ` – ${r.name}` : ""}: ${r.done} av ${r.total} är inne`,
+    )
+    .join(" · ");
+  return { content: `${head} — hela listan i bifogad fil`, file };
 }

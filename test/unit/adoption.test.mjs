@@ -262,6 +262,7 @@ test("the missing are named, but only when asked for", async () => {
 
 const {
   computeDivision,
+  divisionReply,
   formatDivision,
   leaderScope,
   resolveDivision,
@@ -321,9 +322,9 @@ test("each person lands in the stage where their path broke", () => {
       { scoutId: "5", discordUserId: "d5" },
     ],
     members: [
-      { user: { id: "d3" }, pending: true, roles: [] },
-      { user: { id: "d4" }, roles: ["r-unv"] },
-      { user: { id: "d5" }, roles: [] },
+      { user: { id: "d3", username: "cia" }, pending: true, roles: [] },
+      { user: { id: "d4", username: "dan" }, roles: ["r-unv"] },
+      { user: { id: "d5", username: "eva" }, roles: [] },
     ],
   });
   const names = (k) => result.stages[k].map((x) => x.name);
@@ -334,6 +335,14 @@ test("each person lands in the stage where their path broke", () => {
   assert.deepEqual(names("done"), ["Eva L"]);
   assert.equal(result.total, 5);
   assert.equal(result.name, "Musen");
+  // The username rides along for whoever is in the server. It is read off the
+  // member list, so a linked account that is not a member has none.
+  const usernames = (k) => result.stages[k].map((x) => x.usernames);
+  assert.deepEqual(usernames("notLinked"), [[]]);
+  assert.deepEqual(usernames("notInServer"), [[]]);
+  assert.deepEqual(usernames("pending"), [["cia"]]);
+  assert.deepEqual(usernames("unverified"), [["dan"]]);
+  assert.deepEqual(usernames("done"), [["eva"]]);
 });
 
 test("someone linked from two accounts counts by the one that got furthest", () => {
@@ -346,10 +355,35 @@ test("someone linked from two accounts counts by the one that got furthest", () 
       { scoutId: "1", discordUserId: "stray" },
       { scoutId: "1", discordUserId: "real" },
     ],
-    members: [{ user: { id: "real" }, roles: [] }],
+    members: [{ user: { id: "real", username: "ada.real" }, roles: [] }],
   });
   assert.equal(result.done, 1);
   assert.equal(result.stages.notInServer.length, 0);
+  // Only the account that got them there is named.
+  assert.deepEqual(result.stages.done[0].usernames, ["ada.real"]);
+});
+
+test("two accounts that got equally far are both named", () => {
+  // Nothing says which of them the person uses, so the leader gets both to try.
+  const result = computeDivision({
+    cfg: SCOPED,
+    division: "12",
+    categories: ["deltagare"],
+    participants: { 1: named("Ada", 100, { 88168: "12" }) },
+    linkedUsers: [
+      { scoutId: "1", discordUserId: "a" },
+      { scoutId: "1", discordUserId: "b" },
+    ],
+    members: [
+      { user: { id: "a", username: "ada" }, roles: [] },
+      { user: { id: "b", username: "ada2" }, roles: [] },
+    ],
+  });
+  assert.match(formatDivision(result), /^- Ada L · `@ada` · `@ada2`$/m);
+  assert.match(
+    formatDivision(result, { plain: true }),
+    /^ {2}· Ada L — @ada, @ada2$/m,
+  );
 });
 
 test("the report names everyone, one per line, and marks the leaders", () => {
@@ -363,7 +397,7 @@ test("the report names everyone, one per line, and marks the leaders", () => {
       3: named("Bo", 100, { 88168: "12" }),
     },
     linkedUsers: [{ scoutId: "3", discordUserId: "d3" }],
-    members: [{ user: { id: "d3" }, roles: [] }],
+    members: [{ user: { id: "d3", username: "bo__l" }, roles: [] }],
   });
   const text = formatDivision(result);
   assert.match(text, /^\*\*Avdelning 12 – Musen\*\* · 1 av 3 är inne/);
@@ -372,14 +406,102 @@ test("the report names everyone, one per line, and marks the leaders", () => {
   assert.match(text, /^-# Deltagare 1\/2 · Ledare 0\/1$/m);
   assert.match(text, /^- Ada L$/m);
   assert.match(text, /^- Eva L · \*Ledare\*$/m);
-  // The done are named too: "who is in?" is half the question.
-  assert.match(text, /✅ \*\*Inne och ser sina kanaler \(1\)\*\*\n- Bo L$/m);
+  // The done are named too: "who is in?" is half the question. With them the
+  // username a leader types to find the account — as code, or the `__` in this
+  // one would render as underline and show a name that does not exist.
+  assert.match(
+    text,
+    /✅ \*\*Inne och ser sina kanaler \(1\)\*\*\n- Bo L · `@bo__l`$/m,
+  );
+  assert.match(
+    text,
+    /\n\n-# @-namnet är personens användarnamn i Discord\. .+$/,
+  );
   // An empty stage writes no heading.
   assert.doesNotMatch(text, /regler/);
 
   const plain = formatDivision(result, { plain: true });
   assert.doesNotMatch(plain, /\*|^-# /m, "a file renders no markup");
   assert.match(plain, /^ {2}· Eva L \(Ledare\)$/m);
+  assert.match(plain, /^ {2}· Bo L — @bo__l$/m);
+});
+
+test("the username follows whatever else is on the line", () => {
+  const result = computeDivision({
+    cfg: SCOPED,
+    division: "12",
+    categories: ["deltagare", "ledare"],
+    participants: { 1: named("Eva", 200, { 107592: "12" }) },
+    linkedUsers: [{ scoutId: "1", discordUserId: "d1" }],
+    members: [{ user: { id: "d1", username: "eva.l" }, roles: [] }],
+  });
+  assert.match(formatDivision(result), /^- Eva L · \*Ledare\* · `@eva\.l`$/m);
+  assert.match(
+    formatDivision(result, { plain: true }),
+    /^ {2}· Eva L \(Ledare\) — @eva\.l$/m,
+  );
+});
+
+test("a division with no username to show explains none", () => {
+  // Linked but not in the server: the bot has no username for that account.
+  const result = computeDivision({
+    cfg: SCOPED,
+    division: "12",
+    categories: ["deltagare"],
+    participants: {
+      1: named("Ada", 100, { 88168: "12" }),
+      2: named("Bo", 100, { 88168: "12" }),
+    },
+    linkedUsers: [{ scoutId: "2", discordUserId: "gone" }],
+  });
+  const text = formatDivision(result);
+  assert.match(text, /^- Ada L$/m);
+  assert.match(text, /^- Bo L$/m);
+  assert.doesNotMatch(text, /@/);
+});
+
+test("a report too long for one message keeps the names and files the usernames", () => {
+  // The list of who stands where is what was asked for, so it must not be the
+  // thing that turns into an attachment because the usernames were added.
+  const result = computeDivision({
+    cfg: SCOPED,
+    division: "12",
+    categories: ["deltagare"],
+    participants: {
+      1: named("Ada", 100, { 88168: "12" }),
+      2: named("Bo", 100, { 88168: "12" }),
+    },
+    linkedUsers: [
+      { scoutId: "1", discordUserId: "d1" },
+      { scoutId: "2", discordUserId: "d2" },
+    ],
+    members: [
+      { user: { id: "d1", username: "ada" }, roles: [] },
+      { user: { id: "d2", username: "bo" }, roles: [] },
+    ],
+  });
+  const whole = formatDivision(result);
+  const bare = formatDivision(result, { usernames: false });
+  assert.doesNotMatch(bare, /@/, "no usernames, so no legend either");
+
+  // Fits: one message, usernames and all.
+  assert.deepEqual(divisionReply([result], whole.length), { content: whole });
+
+  // One character short: the names stay, the usernames move to the file.
+  const split = divisionReply([result], whole.length - 1);
+  assert.ok(split.content.startsWith(bare));
+  assert.match(split.content, /\n\n-# Användarnamnen .+ bifogade filen\.$/);
+  assert.equal(split.file, formatDivision(result, { plain: true }));
+  assert.match(split.file, /^ {2}· Ada L — @ada$/m);
+  assert.ok(split.content.length <= whole.length - 1, "within the limit given");
+
+  // Not even the names fit: a line saying so, and everything in the file.
+  const summary = divisionReply([result], bare.length - 1);
+  assert.equal(
+    summary.content,
+    "Avdelning 12 – Musen: 2 av 2 är inne — hela listan i bifogad fil",
+  );
+  assert.equal(summary.file, split.file);
 });
 
 test("a division can be asked for by its name as well as its value", () => {

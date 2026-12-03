@@ -1022,7 +1022,7 @@ den finns.
 | `unit/discord` | Paginering förbi 1000-gränsen, 429-retry — inklusive att Discords `retry_after` vinner över backoff-trappan — att en 504 eller ett uteblivet svar görs om men aldrig för en POST, att fel bär sin HTTP-status, att mentions alltid tystas, och att `memberWriteHint` läser 404 som medlemmen och 403 som behörigheten — och gissar inte på något annat |
 | `unit/eventlog` | De tre reglerna: kastar aldrig, fördröjer aldrig, tappar aldrig buffern. Plus batchning under 2000 tecken, och att en länkning utan roller bär sin förklaring medan en med roller inte gör det |
 | `unit/memberscan` | Sammanfattningen och audit-pagineringen bakåt |
-| `unit/adoption` | Att grupperingen följer configen och inget annat: att ge en kategori en divisionsconfig delar upp den, att ta bort den slår den samman, utan kodändring. Plus avdelningsvyn: att en ledares scope kommer ur ScoutNet, att varje person hamnar i steget där vägen bröts, och att den som länkat från två konton räknas på det som kom längst |
+| `unit/adoption` | Att grupperingen följer configen och inget annat: att ge en kategori en divisionsconfig delar upp den, att ta bort den slår den samman, utan kodändring. Plus avdelningsvyn: att en ledares scope kommer ur ScoutNet, att varje person hamnar i steget där vägen bröts, att den som länkat från två konton räknas på det som kom längst och namnges med just det kontots användarnamn, och att ett svar som inte ryms tappar användarnamnen före namnen |
 | `unit/server` | Interactions-endpointen över en riktig socket med ett riktigt ed25519-nyckelpar: förfalskade signaturer avvisas, PING besvaras, varje kommando ACK:as inom Discords 3-sekundersfönster, och admin-grinden hålls. Plus att de två health-routerna svarar *olika*: liveness 200 utan storage inom räckhåll, readiness 503 |
 | `integration/roles` | `syncUserRoles` — verifieringsgrinden, mönsterborttagning av gamla divisionsroller, 403 i hierarkin, 32-teckensgränsen, att ett ScoutNet-avbrott inte ändrar någonting, och att `note` skiljer "redan rätt" från "aldrig anmäld" |
 | `integration/metadata` | Att pushen bär `verified: true` utan att kontakta ScoutID, att ett ScoutNet-avbrott bara kostar det visade namnet, att `utan token` skiljs från `fel` — och `verifyConnection`s tre svar: ett onåbart Discord är aldrig ett nej, men ett dött refresh-token (`invalid_grant`) är det |
@@ -1130,7 +1130,7 @@ måste därför anges sedan 2026-08-21.
 | --- | --- | --- |
 | `/refresh-scoutid` | **ändrar** | vad rollerna ska vara, och sätter dem (`dryrun:true` visar utan att ändra) |
 | `/audit-scoutid` | granskar | vad som är inkonsekvent, just nu |
-| `/adoption-scoutid` | granskar | hur många av de anmälda som har länkat sig, per grupp — för en ledare: var varje person i avdelningen står |
+| `/adoption-scoutid` | granskar | hur många av de anmälda som har länkat sig, per grupp — för en ledare: var varje person i avdelningen står, med `@användarnamn` för den som är med i servern |
 | `/status-scoutid person:` | granskar | allt boten vet om en person |
 | `/scan-scoutid` | **ändrar** | vad som hänt sedan förra körningen (medlemshändelser) |
 
@@ -1270,6 +1270,25 @@ där deltagarna hämtas, synligt.
   - **`Overifierad` läses ur rollen, inte ur OAuth-proben.** Proben kan förnya
     och spara ett token, alltså skriva, och rapporten ska vara läsande. Priset
     är upp till ett dygns eftersläpning — synkens egen takt.
+
+  **Den som är med i servern följs av sitt användarnamn i Discord**, som
+  `@namn`. Det är vad en ledare skriver för att nämna någon som namnet inte
+  hittar: smeknamnet är ScoutNets namn och Discords sökning matchar bara från
+  början, så ett efternamn ensamt ger ingen träff och ett vanligt förnamn
+  drunknar bland trettio. Det står som kod, eftersom ett användarnamn får
+  innehålla `__` och annars hade visats understruket — alltså som ett namn ingen
+  kan skriva. Användarnamnet läses ur medlemslistan, så ett länkat konto som
+  inte är med i servern har inget här, och det går ändå inte att nämna. Det som
+  visas är de konton som *nådde* steget: för den som är inne är ett andra,
+  förlupet konto inte det någon ska leta efter.
+
+  **Användarnamnen viker före namnen** (`divisionReply`, ren och testad). Ett
+  användarnamn är upp till 32 tecken och en full avdelning fyrtio personer, så
+  de kan vara det som tar svaret över Discords gräns på 2000. Listan över vem
+  som står var är det ledaren bad om, och ett användarnamn slås upp för en
+  person då och då — så ett svar som inte får plats tappar användarnamnen ur
+  meddelandet först och har dem i den bifogade filen, och blir en
+  sammanfattningsrad med allt i filen bara om inte ens namnen ryms.
 
   Två saker att hålla om filen ändras: **en tom kategori skriver inga rader**
   (fyra tomma rubriker lär folk skumma förbi den dagen en av dem inte är tom), och
