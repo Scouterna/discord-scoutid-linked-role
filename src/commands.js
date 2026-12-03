@@ -509,23 +509,22 @@ const adoptionCommand = handler(
     // A typed value can open more than one group of the same kind, so each is
     // its own report, one after the other.
     const results = await adoption.runDivisions(guildId, views);
-    const joined = (plain) =>
-      results.map((r) => adoption.formatDivision(r, { plain })).join("\n\n");
-    const head = results
-      .map(
-        (r) =>
-          `${capitalize(r.label)} ${r.division}${r.name ? ` – ${r.name}` : ""}: ${r.done} av ${r.total} är inne`,
-      )
-      .join(" · ");
-    await replyOrAttach(token, joined(false), {
-      filename: `${kind.option}-${results[0].division}.txt`,
-      summary: `${head} — hela listan i bifogad fil`,
-      full: joined(true),
-    });
+    const { content, file } = adoption.divisionReply(
+      results,
+      MAX_MESSAGE_CHARS,
+    );
+    if (file == null) {
+      await reply(token, content);
+      return;
+    }
+    await discord.editInteractionResponseWithFile(
+      token,
+      content,
+      `${kind.option}-${results[0].division}.txt`,
+      file,
+    );
   },
 );
-
-const capitalize = (s) => s[0].toUpperCase() + s.slice(1);
 
 // --- /scan-scoutid ---
 

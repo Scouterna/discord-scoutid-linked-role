@@ -131,7 +131,7 @@ reports it.
 | `/refresh-scoutid alla:true`        | Admin    | Re-sync every linked user                                 |
 | `/status-scoutid person:@user`      | Admin    | Everything the bot knows about one user                   |
 | `/adoption-scoutid`                 | Admin    | How many registered participants have linked, per group    |
-| `/adoption-scoutid`                 | Leader   | Where each person in your own troop (or patrol) stands, and who is stuck |
+| `/adoption-scoutid`                 | Leader   | Where each person in your own troop (or patrol) stands, and who is stuck — with the `@username` of everyone who is in the server |
 | `/adoption-scoutid`                 | `*` scope | Everything an admin sees — for staff who are not Discord admins |
 | `/adoption-scoutid avdelning:12`    | Admin    | One troop, as its leaders see it — by value or name; the option follows `SCOUTNET_DIVISION_LABEL` |
 | `/adoption-scoutid ist-patrull:07`  | Admin    | One patrol — each label in `SCOUTNET_DIVISION_LABELS` is its own option, and only admins cross between them |
