@@ -82,9 +82,9 @@ globalThis.fetch = async (url, opts = {}) => {
     return ok(memberList[1] === "0" ? guildMembers : []);
   }
 
-  const roleChange = u.match(/\/members\/([^/]+)\/roles\/([^/?]+)$/);
+  const roleChange = u.match(/\/members\/[^/]+\/roles\/([^/?]+)$/);
   if (roleChange) {
-    (opts.method === "PUT" ? calls.added : calls.removed).push(roleChange[2]);
+    (opts.method === "PUT" ? calls.added : calls.removed).push(roleChange[1]);
     return ok({});
   }
 

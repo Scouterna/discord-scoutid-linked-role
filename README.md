@@ -160,7 +160,7 @@ channel, best a moderator-only one: the lines carry names and member numbers.
 The bot's role needs View Channel and Send Messages there. Unset means the log
 is off and everything else is unchanged.
 
-```
+```text
 09:14 ✅ Anna Andersson (@anna) länkade ScoutID `12345` → participant, Ledare-12, Avdelningsledare
 09:20 🔗 @moderator länkade @erik till scoutid `777` (ersatte `666`) — + Deltagare-05
 09:31 🔒 @kim saknar Scout-rollen — roller strippade, Overifierad satt
@@ -255,13 +255,24 @@ docker compose up -d azurite
 npm run test:integration  # the real scan against real Table Storage
 npm run test:all
 
-npm run lint              # eslint
+npm run check:lint        # eslint
+npm run check:format      # prettier --check
+npm run check:markdown    # markdownlint: structure, not line length
 npm run format            # prettier --write .
-npm run format:check      # what CI runs
 ```
 
-Lint and formatting run in CI before the tests, so they gate the image too.
-Prettier does not touch markdown — see `.prettierignore` for why.
+The checks run in CI beside the tests, each as its own step, so they gate the
+image too and one run reports every failure. Prettier does not touch markdown —
+see `.prettierignore` for why.
+
+`npm install` points git at [.githooks/](.githooks): `commit-msg` holds the
+message to [commitlint.config.js](commitlint.config.js) (Conventional Commits,
+scope allowed), and `pre-push` runs the checks and the unit tests, plus the
+integration tests when Azurite answers.
+
+Dependencies are pinned to exact versions; add one with `npm install -E`.
+Dependabot proposes updates weekly, once a release is 14 days old
+([dependabot.yml](.github/dependabot.yml) says why).
 
 The split is deliberate: a suite that cannot run without setup is a suite that
 stops being run, so the majority of the value sits in `npm test`. The integration
@@ -368,7 +379,7 @@ docker compose up -d    # app + Azurite (Table Storage emulator) + ngrok
 
 Discord must reach the bot over HTTPS, so the compose file includes ngrok. Set
 `NGROK_AUTHTOKEN` and `NGROK_URL`, then point the Discord Developer Portal URLs
-at your tunnel (http://localhost:4040 shows it).
+at your tunnel (`http://localhost:4040` shows it).
 
 Register the linked-role metadata and slash commands once per app:
 
@@ -412,7 +423,7 @@ ScoutID's client registration needs `/scoutid-oauth-callback` as its redirect.
 
 ## Project layout
 
-```
+```text
 src/
 ├── server.js      Express app: health, OAuth callbacks, interactions endpoint
 ├── commands.js    The slash command handlers server.js dispatches to

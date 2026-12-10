@@ -227,7 +227,7 @@ restore-jobben är med flit utanför: de kör `azure-cli`-imagen, som skriver fr
   `allowInsecureConnection` is passed, so `storage.js` sets it — but only when
   the connection string itself says http, which the real account never does.
   Without that, every local run died on "Cannot connect to
-  http://azurite:10002/... while allowInsecureConnection is false"
+  `http://azurite:10002/...` while allowInsecureConnection is false"
 
 ## Key design decisions
 
@@ -981,12 +981,13 @@ fallback — imagen har inget `pip`, så apt är enda vägen till en YAML-parser
 ### ESLint och Prettier
 
 ```bash
-npm run lint            # eslint .
+npm run check:lint      # eslint .
+npm run check:format    # prettier --check .
+npm run check:markdown  # markdownlint, struktur men inte radlängd
 npm run format          # prettier --write .
-npm run format:check    # vad CI kör
 ```
 
-Båda fäller CI, före testerna, och alltså även imagen. Att de fäller i stället
+Alla fäller CI, i egna steg bredvid testerna, och alltså även imagen. Att de fäller i stället
 för att varna är avsiktligt: det de rapporterar orsakas av just den commit som
 byggs och fixas genom att redigera den. Drift som ingen kodändring orsakat är
 fallet för att bara varna, det här är inte det.
@@ -999,10 +1000,19 @@ varje fil den tittade på: 175 fel i en enda sessions logg, inget av dem om kode
 
 Den ligger nära `recommended` och innehåller **ingenting stilistiskt** — Prettier
 äger formatering, så det finns ingen konflikt att skilja på och därför inget
-behov av `eslint-config-prettier`. Tre tillägg säger något om avsikt i stället
-för layout: `eqeqeq` med `null: "ignore"` (`!= null` är idiomet här — en
-`cancelled_date` är antingen en datumsträng eller frånvarande), `no-var` och
-`prefer-const`.
+behov av `eslint-config-prettier`. Tilläggen säger något om avsikt eller om ett
+misstag koden kan göra, aldrig om layout: `eqeqeq` med `null: "ignore"`
+(`!= null` är idiomet här — en `cancelled_date` är antingen en datumsträng eller
+frånvarande), `no-var`, `prefer-const`, och pluginen `promise`, `n`, `regexp`
+och `no-secrets`. Varför var och en finns, och varför `process.exit` är tillåtet,
+står i konfigurationen.
+
+**Hooks.** `npm install` sätter `core.hooksPath` till [.githooks/](.githooks).
+`commit-msg` kör commitlint ([commitlint.config.js](commitlint.config.js):
+Conventional Commits, scope tillåtet, varningar som fel). `pre-push` kör samma
+kontroller som CI och enhetstesterna, och integrationstesterna när testernas
+egen Azurite-sökning hittar en emulator — annars hoppas de över med ett
+meddelande, aldrig tyst.
 
 [prettier.config.mjs](prettier.config.mjs) är tom på overrides, för att alla
 defaults redan stämde: koden var handskriven på ~80 kolumner med dubbla

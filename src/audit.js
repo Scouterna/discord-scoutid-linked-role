@@ -27,7 +27,11 @@ import {
 const SKIPPED_NO_EVENT = "SCOUTNET_EVENT_ID inte satt — hoppar över.";
 
 function normalizeName(s) {
-  return s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
+  return s
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
 }
 
 /** The "(suffix)" token from a display name, or null. */

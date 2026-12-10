@@ -1,0 +1,5 @@
+#!/bin/sh
+# Holds the commit message to commitlint.config.js. Run `npm install` once to
+# point git at this directory.
+
+exec npx --no-install commitlint --edit "$1"

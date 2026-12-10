@@ -21,9 +21,17 @@ on:
 permissions:
   contents: read
 
+# Pushing again to a branch cancels the run it superseded, so three pushes in a
+# minute cost one run. Never on main: there this runs inside publish.yml, and a
+# cancelled test would leave a commit without an image.
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
 
@@ -97,9 +105,15 @@ jobs:
           fi
           echo "all resolved URLs point at registry.npmjs.org"
 
-      - run: npm ci
+      - name: Install dependencies
+        id: install
+        run: npm ci
+
+      # From here on, each check runs even after a sibling failed, so one run
+      # reports every problem rather than only the first.
 
       - name: Lint
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         # ESLint config lives in eslint.config.js. The extension was already
         # installed in the devcontainer — it ships with the base image — and
         # threw `Could not find config file` for every file it touched until
@@ -110,20 +124,30 @@ jobs:
         # This fails the build rather than warning: what it reports is caused
         # by the very commit being built, and it is fixed by editing that
         # commit.
-        run: npm run lint
+        run: npm run check:lint
 
       - name: Formatting
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         # `prettier --check`, not `--write`: CI must not push formatting back.
         # Fixed locally with `npm run format`. Markdown is excluded on purpose —
         # see .prettierignore.
-        run: npm run format:check
+        run: npm run check:format
+
+      - name: Markdown
+        # Structure only – headings, lists, fences, links. Line length and
+        # table alignment stay the author's (.markdownlint-cli2.jsonc).
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run check:markdown
 
       - name: Unit tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         # No container, no network, no credentials — if this needs setup one day,
         # something has moved into the wrong suite.
         run: npm test
 
       - name: Start the Azurite table emulator
+        id: azurite
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         # `docker run` rather than a `services:` block: the image's default command
         # starts all three storage services, and a service container cannot
         # override the command to start only the table one on 0.0.0.0.
@@ -147,6 +171,7 @@ jobs:
           exit 1
 
       - name: Integration tests
+        if: ${{ !cancelled() && steps.azurite.outcome == 'success' }}
         # Set explicitly so the helper does not spend a DNS lookup on the
         # devcontainer's `azurite` hostname first.
         env:

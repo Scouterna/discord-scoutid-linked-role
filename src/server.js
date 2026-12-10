@@ -381,6 +381,9 @@ function scheduleBackground(fn, delayMs = 1000) {
     }, delayMs);
   });
   pendingWork.add(task);
+  // task only ever resolves – fn's rejection is caught inside it – so there is
+  // nothing for this chain to catch.
+  // eslint-disable-next-line promise/catch-or-return
   task.finally(() => pendingWork.delete(task));
   return task;
 }
