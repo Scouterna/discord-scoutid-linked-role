@@ -34,7 +34,7 @@ export function adoptionSeries(result) {
     labels: { reason },
     value: result.outside?.[reason]?.length ?? 0,
   }));
-  return { registered, linked, outside };
+  return { registered, linked, outside, links: result.links ?? 0 };
 }
 
 export function registerAdoptionMetrics(registry) {
@@ -57,6 +57,10 @@ export function registerAdoptionMetrics(registry) {
     lastSuccess: registry.gauge(
       "scoutid_adoption_last_success_timestamp_seconds",
       "When adoption was last computed successfully, unix seconds",
+    ),
+    links: registry.gauge(
+      "scoutid_links",
+      "Linked Discord accounts (link rows in storage, registered or not)",
     ),
     failures: registry.counter(
       "scoutid_adoption_failures_total",
@@ -81,6 +85,7 @@ export function startAdoptionMetrics(
       m.registered.replace(series.registered);
       m.linked.replace(series.linked);
       m.outside.replace(series.outside);
+      m.links.set({}, series.links);
       m.lastSuccess.set({}, Math.floor(now() / 1000));
     } catch (e) {
       m.failures.inc();

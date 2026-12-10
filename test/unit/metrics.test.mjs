@@ -95,6 +95,7 @@ test("adoption becomes one registered and one linked series per group", () => {
   assert.equal(find(s.linked, "Deltagare-07").value, 1);
   assert.equal(find(s.registered, "Ledare").value, 1);
   assert.equal(find(s.linked, "Ledare").value, 0);
+  assert.equal(s.links, 1);
 });
 
 test("every outside reason is reported, also when it is zero", () => {
@@ -134,6 +135,8 @@ test("no name, member number or Discord id reaches the rendered metrics", async 
   stop();
   const out = r.render();
   assert.match(out, /scoutid_adoption_linked\{.*group="Deltagare-07"\} 1/);
+  // Both links count, the one without a registration included.
+  assert.match(out, /^scoutid_links 2$/m);
   for (const secret of [
     "Hemlig",
     "Persson",
