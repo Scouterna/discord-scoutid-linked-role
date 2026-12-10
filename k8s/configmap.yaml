@@ -26,6 +26,9 @@ data:
   DISCORD_REDIRECT_URI: https://discord-scoutid.example.org/discord-oauth-callback
   DISCORD_VALIDATION_URL: https://discord-scoutid.example.org/linked-role
   SCOUTID_REDIRECT_URI: https://discord-scoutid.example.org/scoutid-oauth-callback
+  # The ScoutID deployment; unset means https://scoutid.se. The client id and
+  # secret in the Secret belong to it, so they change together.
+  SCOUTID_ISSUER: https://id.example.org/realms/scoutid
 
   # Empty: only the scout role is assigned. Not a secret.
   SCOUTNET_EVENT_ID: ""

@@ -411,6 +411,12 @@ read as Prettier being broken.
   ([ADR 005](decisions/005-keep-no-scoutid-tokens-and-take-the-name-from-scoutnet.md));
   the `scoutid-token` partition is retired and its old rows are inert. What
   remains of ScoutID is `getUserData` at linking, to get the person's scoutid.
+  Which ScoutID is `SCOUTID_ISSUER`, with endpoints from discovery, and the
+  member number is read from the one claim that deployment fills from
+  ScoutNet, never from one a member could set
+  ([ADR 013](decisions/013-choose-scoutid-by-issuer-and-trust-one-member-number-claim.md)).
+  Switching ScoutID needs no migration because links are keyed by that
+  number; it must be the same number the old deployment gave.
   The connection card's `platform_username` is the **ScoutNet name**, never
   the scoutid. Its fetch is wrapped in a try/catch and the push happens anyway,
   so a ScoutNet outage never costs anyone their `verified` flag.
@@ -723,6 +729,7 @@ that changes is a second source of truth, and it always loses.
 | --- | --- |
 | `LOG_CHANNEL_ID` | channel id; empty = event log off, everything else unchanged |
 | `LOG_MEMBER_EVENTS` | `join,leave,nickname,roles` — `off` or empty turns the scanner off |
+| `SCOUTID_ISSUER` | issuer URL, `https://scoutid.se` by default; a Keycloak ScoutID is its realm URL. Changes together with `SCOUTID_CLIENT_ID` and `SCOUTID_CLIENT_SECRET`, which belong to a registration there. Ship the image before switching it, so a linking in flight at the switch is logged as such instead of failing at the token exchange |
 | `SCOUTNET_SCOUT_ROLE` | role name. **Read by members**, so the guild's case |
 | `SCOUTNET_EVENT_ROLE` | role name |
 | `SCOUTNET_FEE_ROLES` | `feeId:kategori,…` |

@@ -61,8 +61,42 @@ let currentConnection = null;
 let participants = {};
 /** ScoutNet answering 503 — the outage `allowIncomplete` exists for. */
 let scoutnetDown = false;
-const calls = { rolesAdded: [], nicks: [], logs: [], pushes: 0 };
+const calls = {
+  rolesAdded: [],
+  nicks: [],
+  logs: [],
+  pushes: 0,
+  tokenExchanges: 0,
+};
 
+/** The two ScoutID deployments, each as its userinfo names the same member. */
+const SIMPLESAML = {
+  issuer: "https://scoutid.se",
+  base: "https://scoutid.se/simplesaml/module.php/oidc",
+  userinfo: {
+    given_name: "Sandra",
+    family_name: "Gauffin",
+    profile: "3259703",
+    email: "s@example.com",
+  },
+};
+const KEYCLOAK = {
+  issuer: "https://id.example.test/realms/scoutid",
+  base: "https://id.example.test/realms/scoutid/protocol/openid-connect",
+  userinfo: {
+    sub: "0d6c1f9e-5c43-4c1e-9d0b-2f1d3c4b5a69",
+    preferred_username: "3259703@scoutnet",
+    scoutnet_member_no: "3259703",
+    given_name: "Sandra",
+    family_name: "Gauffin",
+    email: "s@example.com",
+  },
+};
+/** True while the Keycloak deployment answers and the bot is set to it. */
+let keycloak = false;
+
+const config = (await import("../../src/config.js")).default;
+const scoutid = await import("../../src/scoutid.js");
 const storage = await import("../../src/storage.js");
 const eventlog = await import("../../src/eventlog.js");
 const { app } = await import("../../src/server.js");
@@ -97,22 +131,29 @@ globalThis.fetch = async (url, opts = {}) => {
   if (u.endsWith("/oauth2/@me")) {
     return ok({ user: { id: "u9", username: "andra", global_name: null } });
   }
-  if (u.includes("access_token.php")) {
+  // ScoutID: whichever deployment `keycloak` says is answering. Each serves
+  // only its own discovery document and endpoints, so a request that reaches
+  // the wrong one fails as `unexpected fetch`.
+  const sid = keycloak ? KEYCLOAK : SIMPLESAML;
+  if (u === `${sid.issuer}/.well-known/openid-configuration`) {
+    return ok({
+      issuer: sid.issuer,
+      authorization_endpoint: `${sid.base}/auth`,
+      token_endpoint: `${sid.base}/token`,
+      userinfo_endpoint: `${sid.base}/userinfo`,
+    });
+  }
+  if (u === `${sid.base}/token`) {
+    calls.tokenExchanges += 1;
     return ok({ access_token: "sid-at", expires_in: 3600 });
   }
-  if (u.includes("userinfo.php")) {
+  if (u === `${sid.base}/userinfo`) {
     return {
       ok: true,
       status: 200,
       // getUserData reads the body as text first: SimpleSAMLphp answers a dead
       // token with HTTP 200 and an HTML page.
-      text: async () =>
-        JSON.stringify({
-          given_name: "Sandra",
-          family_name: "Gauffin",
-          profile: "3259703",
-          email: "s@example.com",
-        }),
+      text: async () => JSON.stringify(sid.userinfo),
     };
   }
   if (u.includes("scoutnet.se")) {
@@ -163,16 +204,19 @@ async function completeLinking({
   discordUsername = "sandra",
   storeState = true,
   cookieState = state,
+  issuer = scoutid.issuer(),
 }) {
   calls.rolesAdded.length = 0;
   calls.nicks.length = 0;
   calls.logs.length = 0;
   calls.pushes = 0;
+  calls.tokenExchanges = 0;
   if (storeState) {
     await storage.storeStateData(state, {
       discordUserId: userId,
       discordUsername,
       codeVerifier: "pkce",
+      issuer,
     });
   }
   await storage.storeDiscordTokens(userId, {
@@ -526,4 +570,81 @@ test("a cookie from another flow answers with a page, not a bare 403", async () 
   assert.equal(status, 403);
   assert.match(body, /Länkningen gick inte igenom/);
   assert.equal(await storage.getLinkedScoutIDUserId("u8"), null);
+});
+
+/** Point the bot at the Keycloak ScoutID for the length of `fn`. */
+async function withKeycloak(fn) {
+  const before = config.SCOUTID_ISSUER;
+  config.SCOUTID_ISSUER = KEYCLOAK.issuer;
+  keycloak = true;
+  scoutid.resetDiscovery();
+  try {
+    await fn();
+  } finally {
+    config.SCOUTID_ISSUER = before;
+    keycloak = false;
+    scoutid.resetDiscovery();
+  }
+}
+
+test("the Discord step sends the member to the configured ScoutID", async () => {
+  // The authorization endpoint comes from that ScoutID's discovery document,
+  // and the state row remembers which ScoutID it was.
+  await withKeycloak(async () => {
+    const signed = "s:" + signature.sign("d2", process.env.COOKIE_SECRET);
+    const res = await fetch(
+      `${BASE}/discord-oauth-callback?state=d2&code=abc`,
+      {
+        headers: { Cookie: `clientState=${encodeURIComponent(signed)}` },
+        redirect: "manual",
+      },
+    );
+    assert.equal(res.status, 302);
+    const to = new URL(res.headers.get("location"));
+    assert.equal(`${to.origin}${to.pathname}`, `${KEYCLOAK.base}/auth`);
+    assert.equal(to.searchParams.get("code_challenge_method"), "S256");
+    const stateData = await storage.getStateData(to.searchParams.get("state"));
+    assert.equal(stateData.issuer, KEYCLOAK.issuer);
+  });
+});
+
+test("the Keycloak ScoutID links the same member number as the old one", async () => {
+  // A link is keyed by the member number, so a switch of ScoutID that read it
+  // from anywhere else would strand every member already linked.
+  participants = {
+    3259703: {
+      fee_id: 25697,
+      cancelled_date: null,
+      first_name: "Sandra",
+      last_name: "Gauffin",
+      questions: {},
+    },
+  };
+  await withKeycloak(async () => {
+    const { status, body } = await completeLinking({
+      userId: "u12",
+      state: "s12",
+    });
+    assert.equal(status, 200);
+    assert.match(body, /Successfully Linked/);
+    assert.equal(await storage.getLinkedScoutIDUserId("u12"), "3259703");
+    assert.deepEqual(calls.nicks, ["Sandra Gauffin (CMT)"]);
+  });
+});
+
+test("a linking begun at the old ScoutID is asked to start over after a switch", async () => {
+  // Its code can only be redeemed where it was issued, and the token exchange
+  // would have failed with a bare error from the other ScoutID.
+  await withKeycloak(async () => {
+    const { status, body } = await completeLinking({
+      userId: "u13",
+      state: "s13",
+      issuer: SIMPLESAML.issuer,
+    });
+    assert.equal(status, 409);
+    assert.match(body, /Länkningen gick inte igenom/);
+    assert.match(body, /börja om/);
+    assert.equal(calls.tokenExchanges, 0, "no code sent to the wrong ScoutID");
+    assert.equal(await storage.getLinkedScoutIDUserId("u13"), null);
+  });
 });

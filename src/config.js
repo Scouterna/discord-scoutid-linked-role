@@ -271,7 +271,10 @@ const config = {
   // Which member events the scheduled scan reports. Empty Set = no scan.
   LOG_MEMBER_EVENTS: parseMemberEvents(process.env.LOG_MEMBER_EVENTS),
 
-  // ScoutID (OIDC)
+  // ScoutID (OIDC). The issuer picks the deployment; its endpoints come from
+  // discovery. The default is the SimpleSAMLphp ScoutID every instance used
+  // before the issuer was configurable.
+  SCOUTID_ISSUER: process.env.SCOUTID_ISSUER || "https://scoutid.se",
   SCOUTID_CLIENT_ID: process.env.SCOUTID_CLIENT_ID,
   SCOUTID_CLIENT_SECRET: process.env.SCOUTID_CLIENT_SECRET,
   SCOUTID_REDIRECT_URI: process.env.SCOUTID_REDIRECT_URI,

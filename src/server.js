@@ -186,20 +186,25 @@ app.get("/discord-oauth-callback", async (req, res) => {
       );
     }
 
+    // Before the tokens are stored, so an unreachable ScoutID leaves nothing.
+    const { state, codeVerifier, url } =
+      await scoutid.getOidcAuthorizationUrl();
+
     await storage.storeDiscordTokens(userId, {
       access_token: tokens.access_token,
       refresh_token: tokens.refresh_token,
       expires_at: Date.now() + tokens.expires_in * 1000,
     });
 
-    const { state, codeVerifier, url } = scoutid.getOidcAuthorizationUrl();
     res.cookie("clientState", state, { maxAge: 1000 * 60 * 5, signed: true });
     // The username rides along so a linking from the wrong account can name
-    // the account on the page — see getNotInServerPageHTML.
+    // the account on the page — see getNotInServerPageHTML. The issuer rides
+    // along so a linking that spans a switch of ScoutID is told to start over.
     await storage.storeStateData(state, {
       discordUserId: userId,
       discordUsername,
       codeVerifier,
+      issuer: scoutid.issuer(),
     });
     res.redirect(url);
   } catch (e) {
@@ -256,6 +261,17 @@ app.get("/scoutid-oauth-callback", async (req, res) => {
     if (clientState !== state) {
       console.log(STALE_STATE_LOG);
       return failed(403, true);
+    }
+
+    // Only the ScoutID that issued the code redeems it, so a linking that spans
+    // a switch of SCOUTID_ISSUER is sent to start over instead of failing at the
+    // token exchange. A row without an issuer was written by a version that
+    // knew only the default, and is let through.
+    if (stateData.issuer && stateData.issuer !== scoutid.issuer()) {
+      console.log(
+        `OAuth state from ScoutID ${stateData.issuer}, now linking against ${scoutid.issuer()}; asked to start over.`,
+      );
+      return failed(409, false);
     }
 
     // ScoutID's tokens are deliberately not stored: the access token expires
@@ -331,15 +347,14 @@ app.get("/scoutid-oauth-callback", async (req, res) => {
       console.error(`Error assigning roles for ${discordUserId}:`, e.message);
     }
 
-    if (scoutIDUser.name) {
+    // An override names the member even when ScoutID gave no name.
+    const nickname =
+      scoutnet.nameOverride(scoutIDUser.scoutid) ?? scoutIDUser.name;
+    if (nickname) {
       const suffix = await roles.getNicknameSuffix(scoutIDUser.scoutid, {
         allowIncomplete: true,
       });
-      await roles.setNickname(
-        discordUserId,
-        scoutnet.nameOverride(scoutIDUser.scoutid) ?? scoutIDUser.name,
-        suffix,
-      );
+      await roles.setNickname(discordUserId, nickname, suffix);
     }
 
     // Nothing granted — say why, in the line someone reads two hours later.
