@@ -151,6 +151,28 @@ Efter en release: polla `/readyz` över den publika värden, alltså hela vägen
 från ingressen till datan. Faller det där medan poddarna är Ready är det routen
 eller certifikatet, inte appen.
 
+### Metrics på en egen port — [src/adoptionmetrics.js](src/adoptionmetrics.js)
+
+`METRICS_PORT` satt → servern svarar också på `GET /metrics` på den porten,
+med adoptionen som gauges (tabellen i README, *Metrics*). Tre beslut:
+
+- **Egen port, aldrig `PORT`.** Ingressen routar `PORT`. En `/metrics`-route på
+  Express-appen hade lagt adoption per avdelning på det publika internet.
+- **Bara antal lämnar processen.** `computeAdoption` bär namn och medlemsnummer
+  i `missing` och under `outside`; `adoptionSeries` plockar ut siffrorna och
+  inget annat. Metrics hamnar i samma organisationsbreda lagring som stdout,
+  och `unit/metrics` matar in riktiga namn och nummer och kräver att inget av
+  dem syns i den renderade texten.
+- **Timer, inte per scrape.** Var tionde minut, i varje replika för sig. En
+  scrape var 30:e sekund per replika hade läst hela länktabellen lika ofta.
+  Replikerna räknar fram samma värden, så en dashboard tar `max`, inte `sum`.
+  Ett misslyckat varv behåller förra värdena och räknar upp
+  `scoutid_adoption_failures_total`; åldern på `…_last_success_…` säger hur
+  gamla siffrorna är.
+
+`prom-client` används inte: textformatet ryms i `src/metrics.js`, och ett
+beroende till är ett till att hålla patchat.
+
 ### Härdning i podspecen
 
 Imagen släpper redan ner till `node` (uid 1000). `securityContext` i
@@ -1022,6 +1044,7 @@ den finns.
 | `unit/discord` | Paginering förbi 1000-gränsen, 429-retry — inklusive att Discords `retry_after` vinner över backoff-trappan — att en 504 eller ett uteblivet svar görs om men aldrig för en POST, att fel bär sin HTTP-status, att mentions alltid tystas, och att `memberWriteHint` läser 404 som medlemmen och 403 som behörigheten — och gissar inte på något annat |
 | `unit/eventlog` | De tre reglerna: kastar aldrig, fördröjer aldrig, tappar aldrig buffern. Plus batchning under 2000 tecken, och att en länkning utan roller bär sin förklaring medan en med roller inte gör det |
 | `unit/memberscan` | Sammanfattningen och audit-pagineringen bakåt |
+| `unit/metrics` | Exponeringsformatet, att en grupp som försvunnit slutar rapporteras, att varje `outside`-orsak finns med även som noll, att ett misslyckat varv behåller förra värdena — och att inga namn, medlemsnummer eller Discord-id når den renderade texten |
 | `unit/adoption` | Att grupperingen följer configen och inget annat: att ge en kategori en divisionsconfig delar upp den, att ta bort den slår den samman, utan kodändring. Plus avdelningsvyn: att en ledares scope kommer ur ScoutNet, att varje person hamnar i steget där vägen bröts, att den som länkat från två konton räknas på det som kom längst och namnges med just det kontots användarnamn, och att ett svar som inte ryms tappar användarnamnen före namnen |
 | `unit/server` | Interactions-endpointen över en riktig socket med ett riktigt ed25519-nyckelpar: förfalskade signaturer avvisas, PING besvaras, varje kommando ACK:as inom Discords 3-sekundersfönster, och admin-grinden hålls. Plus att de två health-routerna svarar *olika*: liveness 200 utan storage inom räckhåll, readiness 503 |
 | `integration/roles` | `syncUserRoles` — verifieringsgrinden, mönsterborttagning av gamla divisionsroller, 403 i hierarkin, 32-teckensgränsen, att ett ScoutNet-avbrott inte ändrar någonting, och att `note` skiljer "redan rätt" från "aldrig anmäld" |

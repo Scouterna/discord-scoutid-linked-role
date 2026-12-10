@@ -10,6 +10,8 @@ import * as roles from "./roles.js";
 import * as eventlog from "./eventlog.js";
 import { handlers } from "./commands.js";
 import { updateMetadata, RELINK_PATH } from "./metadata.js";
+import { Registry, serveMetrics } from "./metrics.js";
+import { startAdoptionMetrics } from "./adoptionmetrics.js";
 import {
   getSuccessPageHTML,
   getIncompletePageHTML,
@@ -430,9 +432,18 @@ const isEntrypoint = process.argv[1]?.endsWith("server.js");
 const SHUTDOWN_TIMEOUT_MS = 40_000;
 
 let server = null;
+let metricsServer = null;
 if (isEntrypoint) {
   const port = process.env.PORT || 3000;
   server = app.listen(port, () => console.log(`App listening on port ${port}`));
+
+  // Off unless set. A port of its own, never PORT: the Ingress routes PORT,
+  // and adoption per group is not for the public internet.
+  if (process.env.METRICS_PORT) {
+    const registry = new Registry();
+    startAdoptionMetrics(registry);
+    metricsServer = serveMetrics(registry, Number(process.env.METRICS_PORT));
+  }
 }
 
 let shuttingDown = false;
@@ -442,6 +453,7 @@ async function drain() {
   // server.close() alone waits for them and would stall the whole drain.
   const closed = new Promise((resolve) => server.close(resolve));
   server.closeIdleConnections();
+  metricsServer?.close();
   await closed;
 
   if (pendingWork.size > 0) {
