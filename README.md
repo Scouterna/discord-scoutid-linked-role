@@ -240,6 +240,7 @@ recomputed every 10 minutes:
 | `scoutid_adoption_registered{category,group}` | Registered, not cancelled |
 | `scoutid_adoption_linked{category,group}` | Of those, how many have linked |
 | `scoutid_adoption_outside{reason}` | Not placed in any group: `cancelled`, `noFee`, `unmappedFee`, `notRegistered` |
+| `scoutid_links` | Linked Discord accounts — every link row, registered or not; the same figure the nightly backup logs as `link rows` |
 | `scoutid_adoption_last_success_timestamp_seconds` | When it last succeeded; a failure keeps the previous values |
 | `scoutid_adoption_failures_total` | Computations that failed |
 

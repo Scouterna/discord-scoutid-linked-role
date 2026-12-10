@@ -160,7 +160,9 @@ export function computeAdoption({
     0,
   );
 
-  return { total, linked, categories, outside };
+  // `links` counts link rows, registered or not: the figure the nightly backup
+  // also records, so a dashboard can draw both as one line.
+  return { total, linked, links: linkedUsers.length, categories, outside };
 }
 
 /** Reads the live data and computes. Split out so the maths needs no network. */
