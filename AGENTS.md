@@ -161,6 +161,11 @@ title and a sentence. The description can be short because the commits are not.
 
 ## Where agent material lives
 
+Two agents live in [.claude/agents/](.claude/agents): `developer` builds a
+change and hands it back uncommitted, and `reviewer` reviews it, walks the
+human through staging it one file at a time, and drafts the commit message and
+pull request description. The human commits.
+
 Working scratch for one piece of work – requirements, a design, a plan – goes in
 `.agents/specs/<branch>/`, where `<branch>` is the branch name with `/` replaced
 by `-`. It is gitignored: the durable record is the code, these files and the
