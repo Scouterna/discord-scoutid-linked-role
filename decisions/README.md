@@ -19,3 +19,4 @@ number to write one, and add its row here.
 | [010](010-serve-metrics-on-a-port-of-their-own.md)                             | Serve metrics on a port of their own, as counts only          | Accepted |
 | [011](011-hand-out-category-markers-beside-division-roles.md)                  | Hand out category markers beside division roles               | Accepted |
 | [012](012-keep-the-nightly-sync-silent-when-nothing-changed.md)                | Keep the nightly sync silent when nothing changed             | Accepted |
+| [013](013-choose-scoutid-by-issuer-and-trust-one-member-number-claim.md)     | Choose ScoutID by issuer, and trust one member-number claim   | Accepted |

@@ -350,6 +350,9 @@ back at the deployment, all on `https://<host>`:
 | OAuth2 → Redirects                                    | `/discord-oauth-callback`  |
 
 ScoutID's client registration needs `/scoutid-oauth-callback` as its redirect.
+`SCOUTID_ISSUER` picks which ScoutID that registration is in – the SimpleSAMLphp
+one by default, or a Keycloak realm – and the bot reads the member number from
+whichever claim that deployment uses.
 
 ## Project layout
 

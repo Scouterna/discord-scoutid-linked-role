@@ -90,7 +90,9 @@ globalThis.fetch = async (url, opts = {}) => {
     return ok({ participants });
   }
 
-  if (u.includes("userinfo.php")) {
+  // Any ScoutID URL, discovery included: a ScoutID call now starts there, and
+  // a guard on userinfo alone would miss one whose error was swallowed.
+  if (u.includes("scoutid")) {
     scoutIDCalls++;
     throw new Error("ScoutID must not be contacted from a stored token");
   }
