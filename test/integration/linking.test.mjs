@@ -51,10 +51,17 @@ let pushStatus = 200;
 let memberWriteStatus = 200;
 /** What a read of the member answers: the membership check before linking. */
 let memberReadStatus = 200;
+/** The roles that read reports the member as holding already. */
+let memberRoles = ["r-scout"];
+/**
+ * The role-connection Discord already holds, as its GET returns it — metadata
+ * values as strings. Null answers the GET like the PUT, as before.
+ */
+let currentConnection = null;
 let participants = {};
 /** ScoutNet answering 503 — the outage `allowIncomplete` exists for. */
 let scoutnetDown = false;
-const calls = { rolesAdded: [], nicks: [], logs: [] };
+const calls = { rolesAdded: [], nicks: [], logs: [], pushes: 0 };
 
 const storage = await import("../../src/storage.js");
 const eventlog = await import("../../src/eventlog.js");
@@ -112,6 +119,8 @@ globalThis.fetch = async (url, opts = {}) => {
     return scoutnetDown ? refused(503) : ok({ participants });
   }
   if (u.includes("/role-connection")) {
+    if (opts.method === "PUT") calls.pushes += 1;
+    else if (currentConnection) return ok(currentConnection);
     if (pushStatus === 200) return ok({});
     return {
       ok: false,
@@ -142,7 +151,7 @@ globalThis.fetch = async (url, opts = {}) => {
       return ok({});
     }
     if (memberReadStatus !== 200) return refused(memberReadStatus);
-    return ok({ user: { id: "u1" }, nick: null, roles: ["r-scout"] });
+    return ok({ user: { id: "u1" }, nick: null, roles: memberRoles });
   }
   throw new Error(`unexpected fetch: ${opts.method ?? "GET"} ${u}`);
 };
@@ -158,6 +167,7 @@ async function completeLinking({
   calls.rolesAdded.length = 0;
   calls.nicks.length = 0;
   calls.logs.length = 0;
+  calls.pushes = 0;
   if (storeState) {
     await storage.storeStateData(state, {
       discordUserId: userId,
@@ -201,6 +211,73 @@ test("a linking that works answers with the success page", async () => {
   assert.deepEqual(calls.rolesAdded.sort(), ["r-cmt", "r-event"]);
   assert.deepEqual(calls.nicks, ["Sandra Gauffin (CMT)"]);
   assert.match(calls.logs.join("\n"), /✅ \*\*Sandra Gauffin\*\*/);
+  assert.equal(calls.pushes, 1);
+});
+
+test("a linking run again at once writes nothing that is already in place", async () => {
+  // 2026-12-06 and 2026-12-08: one member each ran the whole linking five to
+  // nine times inside twenty seconds, which a remembered Discord and ScoutID
+  // login make take a second each. Discord limits writes to one user's
+  // connection, so every push past the first few got 429, and the last attempt
+  // showed "Nästan klart" for a connection already in place — so they tried
+  // again. The repeated role writes ran into the bot's own limit the same way.
+  pushStatus = 200;
+  currentConnection = {
+    platform_name: "ScoutID",
+    platform_username: "Sandra Gauffin",
+    metadata: { verified: "1", scoutid: "3259703" },
+  };
+  memberRoles = ["r-scout", "r-event", "r-cmt"];
+  participants = {
+    3259703: {
+      fee_id: 25697,
+      cancelled_date: null,
+      first_name: "Sandra",
+      last_name: "Gauffin",
+      questions: {},
+    },
+  };
+  try {
+    const { status, body } = await completeLinking({
+      userId: "u11",
+      state: "s11",
+    });
+    assert.equal(status, 200);
+    assert.match(body, /Successfully Linked/);
+    assert.equal(calls.pushes, 0, "Discord already holds this connection");
+    assert.deepEqual(calls.rolesAdded, [], "the member already holds these");
+    assert.match(calls.logs.join("\n"), /✅/);
+  } finally {
+    currentConnection = null;
+    memberRoles = ["r-scout"];
+  }
+});
+
+test("a connection Discord no longer holds is pushed again", async () => {
+  // A member who disconnected the app and links again at once: the read is
+  // against Discord, not against what this app last wrote, so it still pushes.
+  pushStatus = 200;
+  currentConnection = {
+    platform_name: "ScoutID",
+    platform_username: "Sandra Gauffin",
+    metadata: {},
+  };
+  participants = {
+    3259703: {
+      fee_id: 25697,
+      cancelled_date: null,
+      first_name: "Sandra",
+      last_name: "Gauffin",
+      questions: {},
+    },
+  };
+  try {
+    const { body } = await completeLinking({ userId: "u12", state: "s12" });
+    assert.match(body, /Successfully Linked/);
+    assert.equal(calls.pushes, 1);
+  } finally {
+    currentConnection = null;
+  }
 });
 
 test("a failed metadata push still links, still assigns, and says what is missing", async () => {

@@ -65,6 +65,26 @@ const READY_TIMEOUT_MS = 3000;
 let readyCache = { at: 0, ok: false, error: null };
 let readyInFlight = null;
 
+// A storage blip fails every probe on every replica, and a line per probe made
+// a one-minute Azure hiccup the largest source of error lines in the log. The
+// log gets the change of state instead, and a reminder while it lasts, so a
+// long outage still shows up in a tail of the last few minutes.
+const READY_FAILURE_REMINDER_MS = 5 * 60 * 1000;
+let readyLog = { ok: true, at: 0 };
+
+function logReadiness({ ok, error }) {
+  const now = Date.now();
+  if (ok) {
+    if (!readyLog.ok) console.log("Readiness restored: Table Storage answers.");
+    readyLog = { ok: true, at: now };
+    return;
+  }
+  if (readyLog.ok || now - readyLog.at >= READY_FAILURE_REMINDER_MS) {
+    console.error(`Readiness check failed: ${error}`);
+    readyLog = { ok: false, at: now };
+  }
+}
+
 async function withTimeout(promise, ms, label) {
   let timer;
   try {
@@ -93,6 +113,7 @@ async function isReady() {
     } catch (e) {
       readyCache = { at: Date.now(), ok: false, error: e.message };
     }
+    logReadiness(readyCache);
     return readyCache;
   })().finally(() => {
     readyInFlight = null;
@@ -101,7 +122,7 @@ async function isReady() {
 }
 
 app.get("/readyz", async (req, res) => {
-  const { ok, error } = await isReady();
+  const { ok } = await isReady();
   if (ok) {
     res.type("text/plain").send("ready");
     return;
@@ -109,11 +130,21 @@ app.get("/readyz", async (req, res) => {
   // The reason goes to the log, not the body: the ingress routes `/` as a
   // prefix, so this route answers the public internet, and Azure's errors carry
   // endpoint names and request ids. A probe only needs the status code.
-  console.error(`Readiness check failed: ${error}`);
   res.status(503).type("text/plain").send("storage unreachable");
 });
 
 // --- OAuth flow, step 1: redirect to Discord ---
+
+/**
+ * A callback whose state does not match the cookie. Almost always a member, not
+ * a fault: an older tab finishing after a newer linking has replaced the cookie,
+ * or a link left open past its five minutes. The member gets the "expired" page
+ * either way, so this is an info line, worded so it does not read as an error
+ * in the pod log. An error-panel filter counts any line naming errors, and these
+ * came in bursts beside the linkings that did succeed.
+ */
+const STALE_STATE_LOG =
+  "OAuth state does not match the cookie: an older tab or an expired link.";
 
 app.get("/linked-role", async (req, res) => {
   const { url, state } = discord.getOAuthUrl();
@@ -127,7 +158,7 @@ app.get("/discord-oauth-callback", async (req, res) => {
   try {
     const { clientState } = req.signedCookies;
     if (clientState !== req.query["state"]) {
-      console.error("State verification failed.");
+      console.log(STALE_STATE_LOG);
       return res
         .status(403)
         .send(
@@ -223,7 +254,7 @@ app.get("/scoutid-oauth-callback", async (req, res) => {
 
     const { clientState } = req.signedCookies;
     if (clientState !== state) {
-      console.error("State verification failed.");
+      console.log(STALE_STATE_LOG);
       return failed(403, true);
     }
 
@@ -239,10 +270,11 @@ app.get("/scoutid-oauth-callback", async (req, res) => {
     // Checked again before anything is stored: the Discord step already checked,
     // but the member may have left since, and a link for an account outside the
     // server only produces a 404 on every sync.
-    if (
-      (await discord.isGuildMember(config.DISCORD_GUILD_ID, discordUserId)) ===
-      false
-    ) {
+    const member = await discord.findGuildMember(
+      config.DISCORD_GUILD_ID,
+      discordUserId,
+    );
+    if (member === false) {
       eventlog.logLinkRefused({
         discordUserId,
         name: discordUsername,
@@ -267,7 +299,7 @@ app.get("/scoutid-oauth-callback", async (req, res) => {
     // has to come back — which is what the incomplete page says.
     let metadataFailed = false;
     try {
-      await updateMetadata(discordUserId);
+      await updateMetadata(discordUserId, { skipIfCurrent: true });
     } catch (e) {
       metadataFailed = true;
       console.error(
@@ -291,7 +323,9 @@ app.get("/scoutid-oauth-callback", async (req, res) => {
           granted: assignedRoles,
           problem: grantProblem,
           status: grantStatus,
-        } = await roles.grantRoles(discordUserId, desiredRoles));
+        } = await roles.grantRoles(discordUserId, desiredRoles, {
+          heldRoleIds: new Set(member?.roles ?? []),
+        }));
       }
     } catch (e) {
       console.error(`Error assigning roles for ${discordUserId}:`, e.message);

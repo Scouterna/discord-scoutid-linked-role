@@ -687,6 +687,25 @@ the path there.
 The pod log has it too, but it only survives until the next deploy unless the
 cluster collects logs.
 
+#### A linking run again writes only what has changed
+
+A retry cannot help against a limit the member keeps hitting. With Discord and
+ScoutID both remembering the login, the whole linking takes about a second, and
+members ran it five to nine times in twenty seconds, roughly once a day in
+December 2026. Discord limits writes to one user's connection, so every push
+past the first few got 429 and gave up after its retries. The last attempt then
+showed *Nästan klart* for a connection that was already in place, which sent the
+member back to link again. The repeated role writes hit the bot's per-member
+limit the same way.
+
+The callback now reads the connection Discord holds before it pushes
+(`updateMetadata` with `skipIfCurrent`), and skips the push when it already says
+the same thing. It reads Discord rather than a timestamp of its own, because a
+member who disconnected the app and links again must get the push. A failed
+read means push as before. `grantRoles` likewise counts a role the member already
+holds as granted without writing it, from the member object that the membership
+check fetches anyway.
+
 ## Config format reference
 
 **The values live in the instance's own config, and only there** — for the
