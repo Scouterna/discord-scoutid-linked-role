@@ -4,6 +4,9 @@ metadata:
   name: discord-scoutid-config
 data:
   PORT: "3000"
+  # Prometheus metrics (adoption) on a port of their own; unset = off. Never
+  # route it through the Ingress — see README, Metrics.
+  # METRICS_PORT: "9464"
   TABLE_NAME: scoutidlinks
 
   # Channel the verification event log is written to. Empty means the log is

@@ -225,6 +225,28 @@ Discord's 2000-character limit allows, so a 143-user resync cannot outrun the
 channel's five-messages-per-five-seconds rate limit. A failed write is logged
 and dropped; it never surfaces to the user whose link just succeeded.
 
+## Metrics
+
+With `METRICS_PORT` set, the server also listens on that port and answers
+`GET /metrics` in the Prometheus text format. Unset, no port is opened. It is a
+port of its own on purpose: the Ingress routes `PORT`, and nothing on the
+metrics port is meant for the public internet.
+
+What is exported is adoption — the numbers behind `/adoption-scoutid`,
+recomputed every 10 minutes:
+
+| Metric | What |
+| --- | --- |
+| `scoutid_adoption_registered{category,group}` | Registered, not cancelled |
+| `scoutid_adoption_linked{category,group}` | Of those, how many have linked |
+| `scoutid_adoption_outside{reason}` | Not placed in any group: `cancelled`, `noFee`, `unmappedFee`, `notRegistered` |
+| `scoutid_adoption_last_success_timestamp_seconds` | When it last succeeded; a failure keeps the previous values |
+| `scoutid_adoption_failures_total` | Computations that failed |
+
+`group` is the configured role name, as in the report. Counts only: no member
+number, name or Discord id is ever a label. With several replicas each computes
+its own identical copy, so aggregate with `max`, not `sum`.
+
 ## Tests
 
 ```bash
@@ -404,6 +426,8 @@ src/
 ├── metadata.js    Linked-role metadata push + OAuth grant probe
 ├── audit.js       Consistency checks behind /audit-scoutid
 ├── adoption.js    Linked-vs-registered coverage behind /adoption-scoutid
+├── adoptionmetrics.js  The same coverage as Prometheus gauges (METRICS_PORT)
+├── metrics.js     Prometheus text format and the /metrics server
 ├── eventlog.js    Buffered event log → LOG_CHANNEL_ID
 ├── memberscan.js  Scheduled member diff (joins, leaves, renames, kicks, bans)
 ├── refresh.js     Nightly whole-server sync (CronJob entrypoint)
