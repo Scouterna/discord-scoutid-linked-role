@@ -1,0 +1,23 @@
+#!/bin/sh
+# The repository's checks, run before the work leaves the machine – the same
+# ones tests.yml runs. A commit is often unfinished; a push is where somebody
+# else can see it.
+#
+# Stops at the first failure, so the finding stays on screen instead of
+# scrolling away behind the checks that follow.
+
+set -e
+
+for script in check:lint check:format check:markdown test; do
+  npm run --silent "$script"
+done
+
+# The integration suite needs the Azurite emulator. It runs when the tests' own
+# lookup finds one, and is skipped loudly otherwise, because a suite nobody
+# knows was skipped is worse than one that did not run.
+if node -e 'import("./test/helpers/azurite.mjs").then((m) => m.useAzurite("probe"))' >/dev/null 2>&1; then
+  npm run --silent test:integration
+else
+  echo
+  echo "Skipping the integration tests: Azurite is not running (docker compose up -d azurite)."
+fi

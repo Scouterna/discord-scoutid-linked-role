@@ -1,0 +1,13 @@
+{
+  // Markdown is written and wrapped by hand (see .prettierignore), so
+  // markdownlint checks structure – headings, lists, fences, links – and
+  // leaves layout to the author: line length, and whether a table's pipes
+  // line up.
+  "config": {
+    "default": true,
+    "MD013": false,
+    "MD060": false,
+  },
+  "globs": ["**/*.md"],
+  "ignores": ["node_modules/**", "docs/**", "logs/**", ".agents/specs/**"],
+}

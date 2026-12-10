@@ -62,6 +62,8 @@ const CANDIDATES = [
 import { readFileSync } from "node:fs";
 
 const DEV_KEY =
+  // Azurite's published development key, the same in every installation.
+  // eslint-disable-next-line no-secrets/no-secrets
   "Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==";
 
 function connectionStringFor(host) {

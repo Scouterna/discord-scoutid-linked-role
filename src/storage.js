@@ -23,7 +23,7 @@ const SCOUTNET_TTL_MS = 10 * 60 * 1000;
 // the connection string actually saying http, so it cannot loosen anything in
 // production: the real account is https and the flag stays false there.
 const insecureEndpoint =
-  /(^|;)\s*(TableEndpoint\s*=\s*http:\/\/|DefaultEndpointsProtocol\s*=\s*http\s*(;|$))/i.test(
+  /(?:^|;)\s*(?:TableEndpoint\s*=\s*http:\/\/|DefaultEndpointsProtocol\s*=\s*http\s*(?:;|$))/i.test(
     config.TABLE_CONNECTION_STRING ?? "",
   );
 

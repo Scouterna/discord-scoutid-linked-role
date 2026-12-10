@@ -102,9 +102,9 @@ globalThis.fetch = async (url, opts = {}) => {
     };
   }
 
-  const roleChange = u.match(/\/members\/([^/]+)\/roles\/([^/?]+)$/);
+  const roleChange = u.match(/\/members\/[^/]+\/roles\/([^/?]+)$/);
   if (roleChange) {
-    const roleId = roleChange[2];
+    const roleId = roleChange[1];
     if (forbiddenRoleIds.has(roleId)) {
       // What Discord returns for a role above the bot's own position.
       return {
