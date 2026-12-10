@@ -484,6 +484,20 @@ test("the skipped scout role is not a problem", async () => {
   assert.equal(problem, null);
 });
 
+test("a role the member already holds is counted as granted, not written", async () => {
+  // A member running the linking several times in a row rewrote every role each
+  // time, and the bot's per-member limit answered 429.
+  const attempted = withGuild();
+  const { granted, problem } = await roles.grantRoles(
+    "u1",
+    ["scout", "event", "Ledare-47"],
+    { heldRoleIds: new Set(["r-scout", "r-event"]) },
+  );
+  assert.deepEqual(granted, ["event", "Ledare-47"]);
+  assert.equal(problem, null);
+  assert.deepEqual(attempted, ["r-led47"]);
+});
+
 // --- Which stale division roles the sync may take away ---
 // The pattern, not its prefix, decides. A prefix match would remove any role
 // that happens to start the same way — and a pattern beginning with {div} has an

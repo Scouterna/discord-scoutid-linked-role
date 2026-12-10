@@ -571,8 +571,13 @@ function explainNothingGranted({ status, missing }) {
  * gate. Managed roles are skipped and reported as not granted: the absence of
  * `scout` from `granted` is the signal that Discord's half has not completed,
  * and it is not a `problem`.
+ *
+ * `heldRoleIds` are the roles the member already has. They count as granted
+ * without a write, because a member who runs the linking several times in a row
+ * would otherwise spend the bot's per-member rate limit on writes that change
+ * nothing.
  */
-export async function grantRoles(userId, roleNames) {
+export async function grantRoles(userId, roleNames, { heldRoleIds } = {}) {
   const granted = [];
   const missing = [];
   let status = null;
@@ -594,6 +599,8 @@ export async function grantRoles(userId, roleNames) {
         console.log(
           `Skipping managed role "${roleName}" — Discord grants it, not the bot`,
         );
+      } else if (heldRoleIds?.has(role.id)) {
+        granted.push(roleName);
       } else {
         try {
           await discord.addRoleToUser(guildId, userId, role.id);

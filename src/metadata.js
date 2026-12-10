@@ -32,8 +32,19 @@ export const RELINK_INSTRUCTION = `länka om ${config.SCOUTNET_SCOUT_ROLE}-rolle
  *
  * `scoutid` is outside the schema, so Discord stores it and no requirement reads
  * it. Kept because it makes the stored connection self-describing.
+ *
+ * `skipIfCurrent` is for the linking callback. Discord limits how often one
+ * user's connection can be written, and a member whose browser and ScoutID both
+ * remember them can run the whole linking several times in a few seconds: every
+ * push past the limit fails on 429, and the page then says the connection is
+ * missing when it is in place. The check reads what Discord holds rather than
+ * what this app last wrote, so a member who disconnected the app in between
+ * still gets the push.
  */
-export async function updateMetadata(discordUserId) {
+export async function updateMetadata(
+  discordUserId,
+  { skipIfCurrent = false } = {},
+) {
   const scoutId = await storage.getLinkedScoutIDUserId(discordUserId);
   if (!scoutId) throw new Error("ingen storage-länk");
 
@@ -58,6 +69,13 @@ export async function updateMetadata(discordUserId) {
   }
 
   const metadata = { verified: true, scoutid: scoutId };
+  if (skipIfCurrent) {
+    const current = await discord.readRoleConnection(
+      discordUserId,
+      discordTokens,
+    );
+    if (isCurrent(current, metadata, platformUsername)) return metadata;
+  }
   await discord.pushMetadata(
     discordUserId,
     discordTokens,
@@ -65,6 +83,27 @@ export async function updateMetadata(discordUserId) {
     platformUsername,
   );
   return metadata;
+}
+
+/**
+ * Does the connection Discord holds already say what a push would? Discord
+ * returns metadata values as strings, a boolean as `"1"` or `"0"`, so both sides
+ * are normalised before they are compared. An empty name to push counts as
+ * matching: it means ScoutNet could not be asked, and pushing it would only
+ * clear the name shown.
+ */
+export function isCurrent(current, metadata, platformUsername) {
+  if (!current?.metadata) return false;
+  for (const [key, value] of Object.entries(metadata)) {
+    if (asStored(current.metadata[key]) !== asStored(value)) return false;
+  }
+  return !platformUsername || current.platform_username === platformUsername;
+}
+
+function asStored(value) {
+  if (value === true || value === "true") return "1";
+  if (value === false || value === "false") return "0";
+  return String(value ?? "");
 }
 
 /**

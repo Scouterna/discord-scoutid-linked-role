@@ -113,6 +113,9 @@ Two consequences to know about before they are changed:
   healthy pod. The app also caches the response for 5 seconds and shares an
   in-flight call, so a *hanging* table does not stack probes on top of each
   other.
+- **A failing readiness check is logged when it starts, then every five
+  minutes, and its recovery once.** One line per probe made a one-minute
+  storage blip the largest source of error lines in the log.
 
 After a release: poll `/readyz` over the public host, that is, all the way from
 the ingress to the data. If that fails while the pods are Ready, it is the

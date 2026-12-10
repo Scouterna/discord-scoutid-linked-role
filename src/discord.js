@@ -138,6 +138,26 @@ export async function pushMetadata(userId, tokens, metadata, platformUsername) {
 }
 
 /**
+ * The role-connection Discord holds for a user — `{ platform_username, metadata }`
+ * — or null when it could not be read. One attempt and no retry log: a caller
+ * uses this only to skip a push that would change nothing, so a refusal just
+ * means pushing as if nothing were known. Discord returns the metadata values
+ * as strings, so a stored `true` reads back as `"1"`.
+ */
+export async function readRoleConnection(userId, tokens) {
+  try {
+    const accessToken = await getAccessToken(userId, tokens);
+    return await request(roleConnectionUrl(), {
+      what: "Error reading role connection",
+      retries: 1,
+      headers: bearer(accessToken),
+    });
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Read back the role-connection Discord holds for a user, with *their* token —
  * the liveness probe for their OAuth grant. The status comes back unjudged:
  * 200 is a live grant, and by the time a 401 is returned the refresh token has
@@ -270,12 +290,20 @@ export function getGuildMember(guildId, userId) {
  * on `null`, since a Discord error must not stop a member from linking.
  */
 export async function isGuildMember(guildId, userId) {
+  const member = await findGuildMember(guildId, userId);
+  return member ? true : member;
+}
+
+/**
+ * The same three answers as `isGuildMember`, but the member object in place of
+ * `true`, for a caller that also needs the roles it already holds.
+ */
+export async function findGuildMember(guildId, userId) {
   // Without a guild the request would go to `guilds/undefined`, whose 404 would
   // turn every linking away.
   if (!guildId) return null;
   try {
-    await getGuildMember(guildId, userId);
-    return true;
+    return await getGuildMember(guildId, userId);
   } catch (e) {
     if (e.status === 404) return false;
     console.error(`Could not check membership of ${userId}:`, e.message);
