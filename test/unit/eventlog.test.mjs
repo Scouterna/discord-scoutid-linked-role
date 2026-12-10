@@ -2,7 +2,8 @@
  * The event log's three standing rules, plus the batching that keeps it inside
  * Discord's message limit.
  *
- * From CLAUDE.md, and each one is a real failure mode rather than a preference:
+ * From the event log section of AGENTS.md, and each one is a real failure mode
+ * rather than a preference:
  * it must never throw into a caller (a failed log write must not turn a
  * successful link into an error for the user), never delay a caller (a slow
  * Discord API must not slow down `/refresh-scoutid`), and never lose its buffer
