@@ -265,82 +265,11 @@ The checks run in CI beside the tests, each as its own step, so they gate the
 image too and one run reports every failure. Prettier does not touch markdown —
 see `.prettierignore` for why.
 
-`npm install` points git at [.githooks/](.githooks): `commit-msg` holds the
-message to [commitlint.config.js](commitlint.config.js) (Conventional Commits,
-scope allowed), and `pre-push` runs the checks and the unit tests, plus the
-integration tests when Azurite answers.
-
-Dependencies are pinned to exact versions; add one with `npm install -E`.
-Dependabot proposes updates weekly, once a release is 14 days old
-([dependabot.yml](.github/dependabot.yml) says why).
-
-The split is deliberate: a suite that cannot run without setup is a suite that
-stops being run, so the majority of the value sits in `npm test`. The integration
-suite needs the emulator because the Discord-to-ScoutID link lives in Table
-Storage and half the logic branches on whether one exists.
-
-What is covered:
-
-- **`unit/config`** — the env-var parsers. They turn hand-typed ConfigMap strings
-  into role assignments, so the tests pin down malformed input too.
-- **`unit/roles`** — `getDesiredRoles` and `getNicknameSuffix`: fee to category to
-  division role, zero-padding, flat markers, cancelled registrations — and which
-  stale division roles may be removed: those the pattern produces, never a role
-  that only starts alike.
-- **`unit/discord`** — pagination past the 1000-member page limit, 429 retries,
-  errors carrying their HTTP status, mentions always suppressed.
-- **`unit/eventlog`** — never throws, never delays, never loses the buffer, and
-  splits below Discord's 2000-character limit.
-- **`unit/memberscan`** — the scan summary, and the audit-log pagination that
-  runs backwards on purpose.
-- **`unit/adoption`** — the grouping follows the config and nothing else: giving
-  a category a division config splits it, removing one collapses it, with no
-  code change either way. Plus the troop view: a leader's scope comes from
-  ScoutNet, and each person lands in the stage where their path broke.
-- **`unit/server`** — the interactions endpoint, driven over a real socket with a
-  real ed25519 keypair: forged signatures rejected, PING answered, every command
-  acknowledged within Discord's 3-second window, and the admin gate enforced.
-  Plus the two health routes, which exist to answer differently: liveness must
-  say 200 with no storage in reach, readiness must say 503.
-- **`integration/roles`** — `syncUserRoles`: the verification gate, pattern-based
-  removal of stale division roles, a 403 from the role hierarchy, the 32-character
-  nickname limit, and that a ScoutNet outage changes nothing at all.
-- **`integration/metadata`** — that the Linked Role push carries `verified: true`
-  and never contacts ScoutID, that a ScoutNet outage costs only the displayed
-  name and never the flag, that "no stored token" is reported apart from
-  "failed" — and `verifyConnection`'s three answers, where an unreachable
-  Discord is never a no but a dead refresh token is.
-- **`integration/syncall`** — `syncAllUserRoles`: that guild state is fetched
-  *once* per run rather than once per user, that an unchanged server writes
-  nothing, and that a dry run writes nothing at all. Cost properties rather than
-  correctness ones, because they are what decide whether it can run on a
-  schedule.
-- **`integration/health`** — `/readyz` against a real table, which is the only
-  way to test the answer that matters: 200 when storage genuinely works.
-- **`integration/audit`** — all 13 categories, and that the audit never writes.
-  Plus that a ScoutNet outage mid-audit does not read as "no drift", that the
-  report names people rather than mentioning them, and that each person is
-  counted once.
-- **`integration/linking`** — the ScoutID callback over a real socket: a failed
-  metadata push still stores the link, grants roles and sets the nickname — and
-  answers with the page that says what is missing, instead of a 500. An account
-  outside the server is turned away before anything is stored.
-- **`integration/memberscan`** — the whole flow in sequence.
-- **`integration/prune`** — removing links for accounts outside the server, and
-  keeping them when the member list came back short or a check went unanswered.
-
-Two of those are worth understanding before changing them. **A clean guild must
-report zero issues**, which surfaces a false positive in any of the 13 audit
-categories at once — a noisy audit is one nobody reads. And **the audit must not
-write**: the stub refuses every non-GET and the test asserts none happened, which
-is what makes it safe to run against production credentials.
-
-Each integration case exists because it caught something real, and they are
-labelled with what. Between them they found silent UTF-8 corruption in the
-snapshot chunking, `process.exit` used as control flow mid-function, a field-name
-mismatch that rendered `<@undefined>`, a zero reported for a switched-off
-category, a dry run that still wrote to the channel, and the first kick in a guild
-being swallowed by cursor seeding.
+How to work in the repository – the git hooks, the dependency policy, the
+commit rules – is in [AGENTS.md](AGENTS.md). What each suite covers, and the
+properties that must hold before a test is changed, is in
+[test/AGENTS.md](test/AGENTS.md). Why the design is the way it is lives in
+[decisions/](decisions/README.md).
 
 ## Configuration
 

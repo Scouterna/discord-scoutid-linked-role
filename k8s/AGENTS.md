@@ -15,11 +15,8 @@ job) that shows what an instance needs. `publish.yml` builds it with
 kustomization is a deliberate placeholder, so an apply without a pinned tag
 fails with `ImagePullBackOff` instead of shipping something unintended.
 
-**Pin the git SHA, never `latest`.** The reason changed with the platform but
-the rule stayed: on Container Apps a moving tag silently kept the old container
-running; on Kubernetes it makes rollouts and rollbacks ambiguous, because two
-different images share one name — and a GitOps engine does not see a moving tag
-move.
+**Pin the git SHA, never `latest`**
+([ADR 003](../decisions/003-pin-the-image-by-commit-sha.md)).
 
 **Register slash commands** (rarely; the definitions rarely change):
 
@@ -102,14 +99,9 @@ dropped 5 of 559 requests; after, 0 of 254.
 ## The health probes answer differently on purpose
 
 `/healthz` is liveness and does **not** depend on anything outside the process.
-`/readyz` is readiness and does a cheap read against Table Storage. `/` is
-unchanged, the landing page.
-
-The difference is the whole point. Liveness restarts the pod, so a Table
-Storage hiccup on a shared readiness probe would have restarted every replica
-at once — a degraded service turned into no service. Readiness, on the other
-hand, *should* depend on storage: a pod that cannot reach the table answers
-every interaction wrongly, and taking it out of the Service is exactly right.
+`/readyz` is readiness and does a cheap read against Table Storage
+([ADR 009](../decisions/009-answer-liveness-without-dependencies.md)). `/` is
+the landing page.
 
 Two consequences to know about before they are changed:
 
@@ -129,25 +121,17 @@ route or the certificate, not the app.
 ## Metrics on a separate port — [src/adoptionmetrics.js](../src/adoptionmetrics.js)
 
 `METRICS_PORT` set → the server also answers `GET /metrics` on that port, with
-the adoption as gauges (the table in the README, *Metrics*). Three decisions:
+the adoption as gauges (the table in the README, *Metrics*), under
+[ADR 010](../decisions/010-serve-metrics-on-a-port-of-their-own.md):
 
-- **Separate port, never `PORT`.** The ingress routes `PORT`. A `/metrics` route
-  on the Express app would have put adoption per division (avdelning) on the
-  public internet.
+- **Separate port, never `PORT`.** The ingress routes `PORT`.
 - **Only counts leave the process.** `computeAdoption` carries names and member
   numbers in `missing` and under `outside`; `adoptionSeries` picks out the
-  numbers and nothing else. Metrics end up in the same organization-wide
-  storage as stdout, and `unit/metrics` feeds in real names and numbers and
-  requires that none of them appear in the rendered text.
-- **Timer, not per scrape.** Every ten minutes, in each replica separately. A
-  scrape every 30 seconds per replica would have read the whole link table just
-  as often. The replicas compute the same values, so a dashboard takes `max`,
-  not `sum`. A failed round keeps the previous values and increments
-  `scoutid_adoption_failures_total`; the age of `…_last_success_…` tells how
-  old the numbers are.
-
-`prom-client` is not used: the text format fits in `src/metrics.js`, and one
-more dependency is one more to keep patched.
+  numbers and nothing else, and `unit/metrics` holds it to that.
+- **Timer, not per scrape**, every ten minutes in each replica, so a dashboard
+  takes `max`, not `sum`. A failed round keeps the previous values and
+  increments `scoutid_adoption_failures_total`; the age of
+  `…_last_success_…` tells how old the numbers are.
 
 ## Hardening in the pod spec
 

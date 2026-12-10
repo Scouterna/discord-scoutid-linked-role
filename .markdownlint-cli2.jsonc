@@ -9,5 +9,12 @@
     "MD060": false,
   },
   "globs": ["**/*.md"],
-  "ignores": ["node_modules/**", "docs/**", "logs/**", ".agents/specs/**"],
+  // Each CLAUDE.md is a one-line import of the AGENTS.md beside it, linted there.
+  "ignores": [
+    "node_modules/**",
+    "**/CLAUDE.md",
+    "docs/**",
+    "logs/**",
+    ".agents/specs/**",
+  ],
 }
