@@ -15,6 +15,12 @@ The specifics live beside what they govern. Read them before you write there:
 | `k8s/`, the Dockerfile, or a workflow     | [`k8s/AGENTS.md`](k8s/AGENTS.md)       |
 | `test/`                                   | [`test/AGENTS.md`](test/AGENTS.md)     |
 | Anything else                             | This file, all of it that the change touches |
+| A decision record                         | [`decisions/`](decisions/README.md), starting with ADR 001 |
+
+Why the design is the way it is lives in [the decision log](decisions/README.md).
+Read the records a change touches. Never change what an accepted record
+decided without a new record that supersedes it ([ADR 001](decisions/001-record-design-decisions.md)),
+and record a choice there rather than here when it earns one.
 
 This repository is public and generic. It builds an image and nothing else;
 every instance's identity – its event, host, namespace, role mapping and
@@ -255,13 +261,13 @@ read as Prettier being broken.
   module`. The scripts in `package.json` therefore expand
   `test/unit/*.test.mjs` in the shell instead, which works on both
 - Built to run on Kubernetes behind an ingress with a TLS certificate (example
-  in `k8s/`), images in GHCR. Storage is Azure Table Storage even when the
-  compute is elsewhere — it is durable, costs öre, and when the bot left Azure
-  Container Apps, keeping it meant no data migration and a free rollback
-- **No Terraform and no deployment live in this repository.** The storage
-  account, the DNS record, the Discord server's roles and the manifests an
-  instance actually runs belong to that instance's own infrastructure repo.
-  Infrastructure for one deployment should not live inside a generic app
+  in `k8s/`), images in GHCR. Storage is Azure Table Storage
+  ([ADR 004](decisions/004-store-links-and-discord-tokens-in-azure-table-storage.md))
+- **No Terraform and no deployment live in this repository**
+  ([ADR 002](decisions/002-keep-the-app-generic-and-each-instance-in-its-own-repository.md)).
+  The storage account, the DNS record, the Discord server's roles and the
+  manifests an instance actually runs belong to that instance's own
+  infrastructure repo
 - Docker build pulls from registry.npmjs.org unless a gitignored `.npmrc` overrides it (installed in a separate build stage, so it never lands in the image). On a network that TLS-intercepts npmjs, `npm ci` half-installs while still exiting 0 — so a local `.npmrc` pointing at a reachable mirror is required there. The Dockerfile verifies every dependency landed and fails the build otherwise
 - **`package-lock.json` must record `registry.npmjs.org` in every `resolved`,
   never the mirror.** npm rewrites the registry host at install time, so an
@@ -292,12 +298,9 @@ read as Prettier being broken.
 
 - Fee-to-role mapping is fully configurable via env vars, not hardcoded
 - **Flat category markers (`SCOUTNET_CATEGORY_ROLES`) are handed out in
-  addition to the division role** — a leader in division 12 gets both
-  `Ledare-12` and `Avdelningsledare`. They exist for AutoMod, which can only
-  *exempt* roles, and at most 20 of them: "everyone except participants" would
-  have required one role per division, but becomes a handful with the markers.
-  A category can deliberately lack a marker — the absence *is* then what makes
-  an AutoMod filter hit exactly that category. If the assignment of a marker
+  addition to the division role**, for AutoMod
+  ([ADR 011](decisions/011-hand-out-category-markers-beside-division-roles.md)).
+  A category without a marker is deliberate. If the assignment of a marker
   that AutoMod reads changes, the order must be kept: the bot's config first,
   `/refresh-scoutid alla:true`, then the AutoMod change. The reverse order
   blocks the exempted members in the meantime. Do *not* wait for the nightly
@@ -366,45 +369,25 @@ read as Prettier being broken.
 - `register.js` only needs Discord API, but imports storage.js which connects to Table Storage — storage errors during registration are harmless
 - Interaction responses use a 1-second delay before processing to avoid race conditions with Discord's deferred response handling
 - **The verification boundary has two proofs, and either one suffices**
-  (`syncUserRoles`). If both are missing, all bot-managed roles are stripped
-  and `Overifierad` is set. The storage link is kept so the user can re-verify
-  without an admin needing to ask for the scoutid again.
+  (`syncUserRoles`, [ADR 006](decisions/006-gate-verification-on-two-proofs.md)):
+  the Scout role, or a live OAuth grant. Never require both. If both are
+  missing, all bot-managed roles are stripped and `Overifierad` is set; the
+  storage link is kept so the user can re-verify without an admin. The role is
+  checked first because it is free, and the network probe runs only for those
+  who lack it.
 
-  1. **The Scout role** — a connection-gated role that Discord hands out via
-     its own Link flow and revokes when the user disconnects the app.
-     Strongest, and nothing the bot can forge.
-  2. **A live OAuth grant** — if Discord answers for the user's token, the app
-     is still authorized. The same fact seen from the other side.
-
-  The second proof exists because the first **cannot be backfilled**: Discord
-  hands out a connection role only when the user clicks Link, so when the
-  `Scout` role was rebuilt on 2026-08-20 all 18 lost it and nobody could get it
-  back through any API. `OR` and not `AND` — during the migration most have a
-  live grant but no role, and `AND` would have stripped every one of them.
-
-  The role is checked first because it is free; the network probe runs only
-  for those who lack the role. **`verifyConnection` has three answers, not
-  two**: `accepted`, `rejected` (401 even after refresh, or `invalid_grant` —
-  the user has revoked), and `unknown` (Discord did not answer, or answered
-  403). On `unknown` nothing changes, for the same reason a ScoutNet error
-  throws. **A 403 is not a no**: revocation kills the token and gives 401,
-  while 403 is a live token denied for some other reason, and a refresh cannot
-  change that. Read as a no, it stripped a member nine minutes after she
-  linked, 2026-10-01.
-  A *missing* token counts as `rejected`, deliberately the less generous
-  reading — otherwise there is no path from there to verified and
+  **`verifyConnection` has three answers**: `accepted`, `rejected` (401 even
+  after refresh, or `invalid_grant`), and `unknown` (no answer, or 403), and
+  `unknown` changes nothing ([ADR 007](decisions/007-never-read-an-unknown-as-a-no.md)).
+  A 403 is not a no. A *missing* token counts as `rejected`, or
   `/link-scoutid` becomes a permanent bypass of the boundary.
-- **A ScoutNet error must never look like an empty answer.**
-  `getDesiredRoles` **throws** when ScoutNet cannot be reached. Previously it
-  swallowed the error and answered `[scout]` — the same answer as "not
-  registered for the event", and that answer *means* remove the event,
-  category and division roles. A ScoutNet outage during
-  `/refresh-scoutid alla:true` thus stripped everyone it managed to reach, and
-  reported success while it happened. The same mistake as a truncated member
-  snapshot read as an absent one: an *unknown* must not be allowed to look
-  like a known no.
+- **A ScoutNet error must never look like an empty answer**
+  ([ADR 007](decisions/007-never-read-an-unknown-as-a-no.md)).
+  `getDesiredRoles` **throws** when ScoutNet cannot be reached, because
+  `[scout]` – "not registered" – *means* remove the event, category and
+  division roles.
 
-  `syncUserRoles` therefore aborts **before the first write**, but *below* the
+  `syncUserRoles` aborts **before the first write**, but *below* the
   verification gate — stripping someone who has lost the Scout role needs no
   ScoutNet and must keep working during an outage. `syncAllUserRoles` fetches
   the list once up front and fails once instead of once per user.
@@ -419,27 +402,15 @@ read as Prettier being broken.
   TTL. Discord's refresh tokens are valid for months, and persistent storage
   is what lets `updateMetadata` run in the background — and, since
   2026-08-21, what the gate's second proof reads.
-- **ScoutID's tokens are not stored** (the `scoutid-token` partition is
-  retired, old rows are inert). Nothing could use them: the access token
-  expires within an hour and nothing refreshes it, so every call with a stored
-  token failed — 16 of 16 when it was measured. Refreshing would not have
-  helped, because the only things they could fetch were name and email, and
-  **the name that matters comes from ScoutNet**: it is what the nickname is
-  built from and what the audit compares against. `name`/`email` were also
-  outside the Linked Role schema, so no requirement read them. The field
-  Discord actually *shows* on the connection card is `platform_username`, and
-  it is now set — to the **ScoutNet name**, since that is already visible in
-  the server through the nickname and so exposes nothing new. Deliberately
-  *not* the scoutid number: it is admin-facing today, and a connection card
-  can be seen more widely than the channels. The fetch is wrapped in a
-  try/catch and the push happens anyway — a ScoutNet outage must not cost
-  anyone their `verified` flag, for exactly the same reason the ScoutID call
-  was removed. The price is that a push during an outage empties the displayed
-  name until the next successful push, since `PUT` replaces the whole object.
-  What remains of ScoutID is the one thing that was needed: `getUserData` at
-  linking, with a token that is seconds old, to get the person's scoutid.
+- **ScoutID's tokens are not stored**
+  ([ADR 005](decisions/005-keep-no-scoutid-tokens-and-take-the-name-from-scoutnet.md));
+  the `scoutid-token` partition is retired and its old rows are inert. What
+  remains of ScoutID is `getUserData` at linking, to get the person's scoutid.
+  The connection card's `platform_username` is the **ScoutNet name**, never
+  the scoutid. Its fetch is wrapped in a try/catch and the push happens anyway,
+  so a ScoutNet outage never costs anyone their `verified` flag.
 - The ScoutNet participant list is cached in process memory (10 min), not in Table Storage — the whole list exceeds the 64 KB per-property limit. A cache miss after a restart costs only one extra ScoutNet fetch.
-- **Why not Redis:** Azure Redis Basic tier lacks persistence and loses ALL data on every node restart/maintenance. On 2026-05-26 all links+tokens were wiped by such a restart. Table Storage (LRS) is durable and cheaper for this access pattern (only read/write at linking + audit).
+- **Not Redis**: see [ADR 004](decisions/004-store-links-and-discord-tokens-in-azure-table-storage.md).
 
 ## ScoutNet API
 
@@ -763,9 +734,8 @@ admin happened to type `/refresh-scoutid alla:true` — and the closer the event
 the more the assignments move. The work was already written; what was missing
 was something that ran it without being told to.
 
-**A CronJob and not a timer in the server**, for the same reason as the member
-scanner: the Deployment runs `replicas: 2`, so an interval inside it would have
-synced everything twice.
+**A CronJob and not a timer in the server**
+([ADR 008](decisions/008-run-periodic-work-as-cronjobs.md)).
 
 ```bash
 node src/refresh.js --dry-run          # show what it would change
@@ -786,18 +756,11 @@ Three properties that must hold if this changes:
   200 ms per user regardless is eight minutes of sleep at 2,500 people to report
   that nothing happened. The real rate limit protection is the 429 retry in
   `http.js`.
-- **The nightly job is silent when nothing changed.** It used to write a
-  summary every night, on the argument that a scheduled job that logs nothing
-  cannot be told apart from one that has stopped running. True — but the price
-  was 365 lines a year saying nothing happened, and a channel that mostly says
-  that is a channel people stop reading. Silence is therefore the normal state;
-  a line means something moved.
-
-  What replaces the heartbeat: a dead CronJob shows up as an old `LAST SCHEDULE`
-  in `kubectl get cronjob`, and failures stay around via
-  `failedJobsHistoryLimit`. If that is not enough, a *weekly heartbeat* restores
-  the signal at a hundredth of the noise, and it needs no state — just a
-  day-of-week check.
+- **The nightly job is silent when nothing changed**
+  ([ADR 012](decisions/012-keep-the-nightly-sync-silent-when-nothing-changed.md));
+  a line means something moved. A dead CronJob shows up as an old
+  `LAST SCHEDULE` in `kubectl get cronjob`, and failures stay around via
+  `failedJobsHistoryLimit`.
 
 **Three formatters describe a sync result, and they must say the same thing.**
 `describeChanges` in eventlog.js, `formatRefreshSummary` in refresh.js and
@@ -927,9 +890,9 @@ about the roles for someone who is linked. A snapshot without the field — writ
 before it existed — is not compared on it, otherwise the first run would have
 announced everyone.
 
-**A CronJob and not a timer in the server** because the Deployment runs
-`replicas: 2` — an interval inside it would report every join twice. That is
-also why the snapshot must live in Table Storage and not in process memory.
+**A CronJob and not a timer in the server**
+([ADR 008](decisions/008-run-periodic-work-as-cronjobs.md)), which is also why
+the snapshot lives in Table Storage and not in process memory.
 
 `LOG_MEMBER_EVENTS` selects what is reported: `join`, `leave`, `nickname`,
 `roles`; `off` or empty turns the scanner off entirely.
