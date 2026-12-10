@@ -2,8 +2,11 @@
 
 How to work in the Discord ScoutID Linked Role Bot, and why it is built the way
 it is. [README.md](README.md) says what the bot does and how to set up an
-instance; this file is for changing it. `CLAUDE.md` is a relative symlink to
-this file, so every harness reads the same rules.
+instance; this file is for changing it. Each `CLAUDE.md` holds only
+`@AGENTS.md`, which Claude Code reads as an import, so every harness reads the
+same rules. It is not a symlink, because a checkout with `core.symlinks` off –
+any clone made on Windows – writes a symlink as a file holding its target's
+name, and Claude Code then loads no rules at all.
 
 The specifics live beside what they govern. Read them before you write there:
 
