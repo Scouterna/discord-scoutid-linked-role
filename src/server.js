@@ -157,7 +157,10 @@ app.get("/linked-role", async (req, res) => {
 app.get("/discord-oauth-callback", async (req, res) => {
   try {
     const { clientState } = req.signedCookies;
-    if (clientState !== req.query["state"]) {
+    // Both must be present: with neither, `undefined === undefined` would let a
+    // request carrying someone else's code through, and link this browser's
+    // ScoutID to the Discord account that code belongs to.
+    if (!clientState || clientState !== req.query["state"]) {
       console.log(STALE_STATE_LOG);
       return res
         .status(403)

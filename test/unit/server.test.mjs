@@ -48,6 +48,7 @@ test.after(() => server.close());
  * waiting, and a plain counter picks it up. Each test uses its own token.
  */
 const edits = new Map();
+const outbound = [];
 const realFetch = globalThis.fetch;
 
 globalThis.fetch = async (url, opts = {}) => {
@@ -55,6 +56,7 @@ globalThis.fetch = async (url, opts = {}) => {
   // Requests *to* the test server are the tests themselves — pass them through,
   // or the stub answers them and nothing is ever exercised.
   if (u.startsWith(BASE)) return realFetch(url, opts);
+  outbound.push(u);
   const webhook = u.match(/\/webhooks\/[^/]+\/([^/]+)\//);
   if (webhook) {
     const token = webhook[1];
@@ -316,4 +318,23 @@ test("the interactions route reads the raw body, not a parsed one", async () => 
     200,
     "unusual but valid JSON spacing must still verify",
   );
+});
+
+test("a ScoutID callback without a state answers the expired page, not a 500", async () => {
+  // Scanners request the callback bare. Table Storage refuses an undefined row
+  // key with an error, which answered 500 with a stack trace in the log; the
+  // storage here is unreachable, so a lookup would fail the same way.
+  const res = await fetch(`${BASE}/scoutid-oauth-callback`);
+  assert.equal(res.status, 400);
+  assert.match(await res.text(), /gått ut/);
+});
+
+test("a Discord callback with neither state nor cookie is refused before Discord is asked", async () => {
+  // Both absent compared equal before, so a code from someone else's flow went
+  // through to the token exchange.
+  const before = outbound.length;
+  const res = await fetch(`${BASE}/discord-oauth-callback?code=abc`);
+  assert.equal(res.status, 403);
+  assert.match(await res.text(), /Länkningen gick inte igenom/);
+  assert.deepEqual(outbound.slice(before), []);
 });

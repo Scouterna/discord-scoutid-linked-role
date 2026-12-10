@@ -96,6 +96,9 @@ export async function storeStateData(state, data) {
 }
 
 export async function getStateData(state) {
+  // A request without a state is a state never issued. Table Storage refuses an
+  // undefined row key with an error rather than a miss, which would answer 500.
+  if (!state) return null;
   await ensureTable();
   const e = await getEntity("state", state);
   if (!e) return null;
